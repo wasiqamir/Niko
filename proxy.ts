@@ -8,6 +8,7 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   if (
     (pathname.startsWith("/home") ||
+      pathname.startsWith("/dashboard") ||
       pathname.startsWith("/book") ||
       pathname.startsWith("/links") ||
       pathname.startsWith("/teams/meetings")) &&
@@ -26,6 +27,8 @@ export const config = {
   matcher: [
     "/home",
     "/home/:path*",
+    "/dashboard",
+    "/dashboard/:path*",
     "/book",
     "/book/:path*",
     "/links",

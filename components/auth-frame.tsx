@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { Logo } from "@/components/logo";
-import { ModeSwitch } from "@/components/mode-switch";
 
 const ASIDE: Record<"home" | "individual" | "teams", { kicker: string; line: string }> = {
   home: { kicker: "Niko", line: "A calmer hour, kept for the people in it." },
@@ -29,7 +28,6 @@ export function AuthFrame({
       <header className="site-header site-header--with-mode">
         <div className="mode-header-bar">
           <Logo />
-          <ModeSwitch mode={mode} />
           <Link href={alternate.href} className="shrink-0 text-sm font-medium transition hover:text-accent">
             {alternate.label}
           </Link>

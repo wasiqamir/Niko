@@ -6,7 +6,7 @@ import { formatMeetingWhen } from "@/lib/time";
 
 const LEAD_MS = 2 * 60 * 1000;
 const TEAM_LEAD_MS = 10 * 60 * 1000;
-const LATE_MS = 60 * 1000;
+const RETRY_MS = 15 * 60 * 1000;
 
 function nameList(names: string[]) {
   if (names.length <= 1) return names[0] ?? "";
@@ -14,22 +14,8 @@ function nameList(names: string[]) {
   return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
 }
 
-export function startReminderLoop() {
-  const state = globalThis as { nikoReminderLoop?: boolean };
-  if (state.nikoReminderLoop) return;
-  state.nikoReminderLoop = true;
-
-  const tick = () => {
-    void sendDueReminders().catch((error) => {
-      console.error("Meeting reminder check failed", error);
-    });
-  };
-  tick();
-  setInterval(tick, 15_000);
-}
-
 export async function sendDueReminders(now = new Date()) {
-  const earliest = new Date(now.getTime() - LATE_MS);
+  const earliest = new Date(now.getTime() - RETRY_MS);
   const latest = new Date(now.getTime() + LEAD_MS);
 
   const meetings = await prisma.meeting.findMany({
@@ -42,34 +28,23 @@ export async function sendDueReminders(now = new Date()) {
   });
 
   for (const meeting of meetings) {
-    const claimed = await prisma.meeting.updateMany({
-      where: { id: meeting.id, reminderSentAt: null, status: "SCHEDULED" },
-      data: { reminderSentAt: new Date() },
-    });
-    if (claimed.count !== 1) continue;
-
     const when = formatMeetingWhen(meeting.startAt);
     const callUrl = `${appUrl()}/meetings/${meeting.id}/call`;
-    const sent = await deliverPair([
-      {
-        to: meeting.host,
-        withName: meeting.participant.name,
-        when,
-        callUrl,
-      },
-      {
-        to: meeting.participant,
-        withName: meeting.host.name,
-        when,
-        callUrl,
-      },
-    ]);
-    if (sent === 0) {
-      await prisma.meeting.update({
-        where: { id: meeting.id },
-        data: { reminderSentAt: null },
-      });
+    const people = [
+      { to: meeting.host, withName: meeting.participant.name },
+      { to: meeting.participant, withName: meeting.host.name },
+    ];
+    for (const person of people) {
+      await sendOne("meeting", meeting.id, person.to, () =>
+        sendMeetingReminderEmail({ to: person.to, withName: person.withName, when, callUrl }),
+      );
     }
+    await finishWhenEveryoneSent(
+      "meeting",
+      meeting.id,
+      people.map((person) => person.to.id),
+      () => prisma.meeting.update({ where: { id: meeting.id }, data: { reminderSentAt: new Date() } }),
+    );
   }
 
   const links = await prisma.meetingLink.findMany({
@@ -85,35 +60,24 @@ export async function sendDueReminders(now = new Date()) {
   });
 
   for (const link of links) {
-    const claimed = await prisma.meetingLink.updateMany({
-      where: { id: link.id, reminderSentAt: null, status: "SCHEDULED" },
-      data: { reminderSentAt: new Date() },
-    });
-    if (claimed.count !== 1) continue;
-
     const when = formatMeetingWhen(link.startAt, link.endAt);
     const callUrl = `${appUrl()}/m/${link.code}/call`;
     const guestNames = link.guests.map((guest) => guest.participant.name);
-    const sent = await deliverPair([
-      {
-        to: link.host,
-        withName: guestNames.length > 0 ? nameList(guestNames) : link.title,
-        when,
-        callUrl,
-      },
-      ...link.guests.map((guest) => ({
-        to: guest.participant,
-        withName: link.host.name,
-        when,
-        callUrl,
-      })),
-    ]);
-    if (sent === 0) {
-      await prisma.meetingLink.update({
-        where: { id: link.id },
-        data: { reminderSentAt: null },
-      });
+    const people = [
+      { to: link.host, withName: guestNames.length > 0 ? nameList(guestNames) : link.title },
+      ...link.guests.map((guest) => ({ to: guest.participant, withName: link.host.name })),
+    ];
+    for (const person of people) {
+      await sendOne("link", link.id, person.to, () =>
+        sendMeetingReminderEmail({ to: person.to, withName: person.withName, when, callUrl }),
+      );
     }
+    await finishWhenEveryoneSent(
+      "link",
+      link.id,
+      people.map((person) => person.to.id),
+      () => prisma.meetingLink.update({ where: { id: link.id }, data: { reminderSentAt: new Date() } }),
+    );
   }
 
   const teamLatest = new Date(now.getTime() + TEAM_LEAD_MS);
@@ -134,52 +98,60 @@ export async function sendDueReminders(now = new Date()) {
   });
 
   for (const meeting of teamMeetings) {
-    const claimed = await prisma.teamMeeting.updateMany({
-      where: { id: meeting.id, reminderSentAt: null, status: "SCHEDULED" },
-      data: { reminderSentAt: new Date() },
-    });
-    if (claimed.count !== 1) continue;
-
     const when = formatMeetingWhen(meeting.startAt, meeting.endAt);
     const joinUrl = `${appUrl()}/teams/meetings/${meeting.id}`;
-    const people = [
+    const people = uniquePeople([
       meeting.team.owner,
       ...meeting.team.members.flatMap((member) => (member.user ? [member.user] : [])),
-    ];
-    let sent = 0;
+    ]);
     for (const person of people) {
-      try {
-        await sendTeamReminderEmail({
-          to: person,
-          teamName: meeting.team.name,
-          when,
-          joinUrl,
-        });
-        sent += 1;
-      } catch (error) {
-        console.error("Team reminder email failed", error);
-      }
+      await sendOne("team", meeting.id, person, () =>
+        sendTeamReminderEmail({ to: person, teamName: meeting.team.name, when, joinUrl }),
+      );
     }
-    if (sent === 0) {
-      await prisma.teamMeeting.update({
-        where: { id: meeting.id },
-        data: { reminderSentAt: null },
-      });
-    }
+    await finishWhenEveryoneSent(
+      "team",
+      meeting.id,
+      people.map((person) => person.id),
+      () => prisma.teamMeeting.update({ where: { id: meeting.id }, data: { reminderSentAt: new Date() } }),
+    );
   }
 }
 
-async function deliverPair(
-  messages: { to: { id: string; name: string; email: string }; withName: string; when: string; callUrl: string }[],
+function uniquePeople(people: { id: string; name: string; email: string }[]) {
+  const seen = new Set<string>();
+  return people.filter((person) => {
+    if (seen.has(person.id)) return false;
+    seen.add(person.id);
+    return true;
+  });
+}
+
+async function sendOne(
+  kind: string,
+  targetId: string,
+  person: { id: string; name: string; email: string },
+  send: () => Promise<unknown>,
 ) {
-  let sent = 0;
-  for (const message of messages) {
-    try {
-      await sendMeetingReminderEmail(message);
-      sent += 1;
-    } catch (error) {
-      console.error("Meeting reminder email failed", error);
-    }
+  try {
+    await prisma.reminderDelivery.create({ data: { kind, targetId, userId: person.id } });
+  } catch {
+    return;
   }
-  return sent;
+  try {
+    await send();
+  } catch (error) {
+    console.error("Reminder email failed", error);
+    await prisma.reminderDelivery.deleteMany({ where: { kind, targetId, userId: person.id } });
+  }
+}
+
+async function finishWhenEveryoneSent(kind: string, targetId: string, userIds: string[], mark: () => Promise<unknown>) {
+  const ids = [...new Set(userIds)];
+  if (ids.length === 0) {
+    await mark();
+    return;
+  }
+  const sent = await prisma.reminderDelivery.count({ where: { kind, targetId, userId: { in: ids } } });
+  if (sent >= ids.length) await mark();
 }

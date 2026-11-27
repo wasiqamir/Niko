@@ -58,6 +58,23 @@ model User {
   meetingLinkGuests    MeetingLinkGuest[]
   ownedTeam            Team?               @relation("OwnedTeams")
   teamMemberships      TeamMember[]
+  hostedRooms          Room[]              @relation("HostedRooms")
+  seats                Seat[]
+  attendances          Attendance[]
+  chatMessages         ChatMessage[]
+  meetingFiles         MeetingFile[]
+  recordings           Recording[]
+}
+
+model ReminderDelivery {
+  id        String   @id @default(cuid())
+  kind      String
+  targetId  String
+  userId    String
+  createdAt DateTime @default(now())
+
+  @@unique([kind, targetId, userId])
+  @@index([targetId])
 }
 
 model Availability {
@@ -231,4 +248,129 @@ model DevMail {
   createdAt DateTime @default(now())
 
   @@index([userId])
+}
+
+enum RoomKind {
+  INDIVIDUAL
+  HOST
+}
+
+enum RoomStatus {
+  UPCOMING
+  PAST
+}
+
+model Room {
+  id         String       @id @default(cuid())
+  code       String       @unique
+  kind       RoomKind
+  hostId     String
+  host       User         @relation("HostedRooms", fields: [hostId], references: [id], onDelete: Cascade)
+  title      String
+  startAt    DateTime
+  endAt      DateTime
+  capacity   Int
+  startVideo Boolean      @default(true)
+  startMic   Boolean      @default(true)
+  status     RoomStatus   @default(UPCOMING)
+  createdAt  DateTime     @default(now())
+  seats      Seat[]
+  attendance Attendance[]
+  messages   ChatMessage[]
+  files      MeetingFile[]
+  recording  Recording?
+  guests     RoomGuest[]
+
+  @@index([hostId, startAt])
+  @@index([status, endAt])
+}
+
+model Seat {
+  id        String   @id @default(cuid())
+  roomId    String
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([roomId, userId])
+  @@index([userId])
+}
+
+model RoomGuest {
+  id        String   @id @default(cuid())
+  roomId    String
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  email     String
+  tokenHash String   @unique
+  createdAt DateTime @default(now())
+
+  @@unique([roomId, email])
+  @@index([roomId])
+}
+
+model Attendance {
+  id       String    @id @default(cuid())
+  roomId   String
+  room     Room      @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userId   String
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt DateTime
+  leftAt   DateTime?
+
+  @@index([roomId, userId])
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  roomId    String
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  body      String
+  createdAt DateTime @default(now())
+
+  @@index([roomId, createdAt])
+}
+
+model MeetingFile {
+  id           String   @id @default(cuid())
+  roomId       String
+  room         Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  size         Int
+  contentType  String
+  cloudinaryId String
+  resourceType String
+  createdAt    DateTime @default(now())
+
+  @@index([roomId, createdAt])
+  @@index([userId])
+}
+
+enum RecordingStatus {
+  RECORDING
+  FINISHING
+  READY
+  FAILED
+}
+
+model Recording {
+  id           String          @id @default(cuid())
+  roomId       String          @unique
+  room         Room            @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  egressId     String?
+  startedAt    DateTime
+  endedAt      DateTime?
+  durationMs   Int?
+  cloudinaryId String?
+  status       RecordingStatus @default(RECORDING)
+  createdAt    DateTime        @default(now())
+
+  @@index([userId])
+  @@index([status])
 }

@@ -319,6 +319,38 @@ export async function sendMeetingReminderEmail(input: {
   });
 }
 
+export async function sendGuestRoomEmail(input: {
+  to: string;
+  name: string;
+  hostName: string;
+  title: string;
+  when: string;
+  joinUrl: string;
+  hasAccount?: boolean;
+}) {
+  const subject = `Your meeting with ${input.hostName} is scheduled`;
+  const access = "Click Join Meeting and enter your name. A Niko account is not required.";
+  const text = [
+    `Hi ${input.name},`,
+    "",
+    `Your meeting with ${input.hostName} is scheduled.`,
+    "",
+    input.title,
+    input.when,
+    "",
+    access,
+    `Join Meeting: ${input.joinUrl}`,
+  ].join("\n");
+  const html = `
+    <p>Hi ${escapeHtml(input.name)},</p>
+    <p>Your meeting with <strong>${escapeHtml(input.hostName)}</strong> is scheduled.</p>
+    <p>${escapeHtml(input.title)}<br />${escapeHtml(input.when)}</p>
+    <p>${escapeHtml(access)}</p>
+    <p><a href="${escapeHtml(input.joinUrl)}">Join Meeting</a></p>
+  `;
+  await deliver({ to: input.to, subject, text, html, link: input.joinUrl });
+}
+
 export async function sendTeamInviteEmail(input: {
   to: string;
   name: string;

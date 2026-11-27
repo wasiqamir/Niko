@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Niko — Complete Research and Development Plan</title>
+<style>
+  @page {
+    size: A4;
+    margin: 16mm 15mm 18mm;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #fff;
+    color: #17211c;
+    font-family: "Segoe UI", Calibri, sans-serif;
+    font-size: 11pt;
+    line-height: 1.45;
+  }
+  h1, h2, h3, h4 { font-family: Georgia, "Times New Roman", serif; font-weight: normal; color: #10281e; }
+  h1 { font-size: 34pt; line-height: 1.02; margin: 0; letter-spacing: -0.02em; }
+  h2 { font-size: 18pt; margin: 0 0 8px; letter-spacing: -0.02em; }
+  h3 { font-size: 13pt; margin: 14px 0 4px; }
+  p { margin: 0 0 8px; }
+  ul, ol { margin: 4px 0 10px; padding-left: 18px; }
+  li { margin: 0 0 4px; }
+  strong { font-weight: 650; }
+  .cover {
+    height: 257mm;
+    background: #10281e;
+    color: #f4efe6;
+    padding: 22mm 16mm 16mm;
+    position: relative;
+    page-break-after: always;
+  }
+  .cover h1, .cover h2 { color: #f4efe6; }
+  .eyebrow {
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    font-size: 9pt;
+    color: #d7b56a;
+    margin: 0 0 14px;
+  }
+  .rule { width: 72px; height: 2px; background: #d7b56a; margin: 16px 0; border: 0; }
+  .cover p.lead { font-size: 13.5pt; line-height: 1.45; max-width: 150mm; color: #f4efe6; }
+  .cover-meta { position: absolute; left: 16mm; right: 16mm; bottom: 16mm; }
+  .cover-meta table { width: 100%; border-collapse: collapse; color: #f4efe6; }
+  .cover-meta td { padding: 6px 0; border-top: 1px solid rgba(244,239,230,0.25); font-size: 10pt; vertical-align: top; }
+  .cover-meta td:first-child { width: 38mm; color: #d7b56a; letter-spacing: 0.04em; }
+  .section { page-break-before: always; }
+  .section:first-of-type { page-break-before: auto; }
+  .kicker { letter-spacing: 0.18em; text-transform: uppercase; font-size: 8.5pt; color: #1b7a52; margin: 0 0 4px; }
+  .note {
+    background: #f4efe6;
+    border-left: 3px solid #d7b56a;
+    padding: 8px 12px;
+    margin: 8px 0 12px;
+  }
+  .keep {
+    background: #e7f3ec;
+    border-left: 3px solid #1b7a52;
+    padding: 8px 12px;
+    margin: 8px 0 12px;
+  }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 12px; font-size: 10pt; }
+  th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid #e3d8c8; }
+  th { background: #10281e; color: #f4efe6; font-weight: 600; font-family: "Segoe UI", Calibri, sans-serif; font-size: 9pt; letter-spacing: 0.03em; }
+  .cards { width: 100%; border-collapse: separate; border-spacing: 8px 0; margin: 8px 0 12px; }
+  .cards td { width: 33%; background: #f7f3eb; border: 1px solid #e3d8c8; border-bottom: 3px solid #10281e; padding: 10px; }
+  .cards strong { display: block; font-family: Georgia, serif; font-size: 12pt; margin-bottom: 4px; }
+  .flow { width: 100%; border-collapse: separate; border-spacing: 6px 0; margin: 8px 0 12px; }
+  .flow td { background: #10281e; color: #f4efe6; padding: 8px; width: 25%; font-size: 9.5pt; }
+  .flow span { display: block; color: #d7b56a; font-family: Georgia, serif; font-size: 11pt; }
+  .step {
+    border: 1px solid #e3d8c8;
+    border-left: 4px solid #1b7a52;
+    padding: 8px 12px 4px;
+    margin: 0 0 10px;
+    page-break-inside: avoid;
+  }
+  .step h3 { margin-top: 0; }
+  .tag { color: #1b7a52; font-family: "Segoe UI", sans-serif; font-size: 8.5pt; letter-spacing: 0.14em; text-transform: uppercase; }
+  .muted { color: #6d675f; }
+  .small { font-size: 10pt; }
+</style>
+</head>
+<body>
+
+<section class="cover">
+  <p class="eyebrow">Niko · Research and development</p>
+  <h1>Complete plan for the new meeting product</h1>
+  <hr class="rule" />
+  <p class="lead">A full landing page, an Individual or Host choice, a personal dashboard, and a live room that stays fast with screen share, documents, chat, and recording. Built so 500 meetings can run at once, each for 40 minutes.</p>
+  <div class="cover-meta">
+    <table>
+      <tr><td>Document</td><td>RND-01 · Execution plan</td></tr>
+      <tr><td>Date</td><td>24 November 2026</td></tr>
+      <tr><td>Product</td><td>Niko, the meeting app in this project</td></tr>
+      <tr><td>Left unchanged</td><td>Team meetings. Their pages, invites, and scheduling stay as they are.</td></tr>
+      <tr><td>This file</td><td>The plan only. No product code is changed by it.</td></tr>
+    </table>
+  </div>
+</section>
+
+<section class="section">
+  <p class="kicker">01 · Purpose</p>
+  <h2>What this plan decides</h2>
+  <p>Niko today can sign a person up, book a Pakistan-time hour, and run a small call by sending video from each browser to every other browser. That call stores its signals in PostgreSQL and asks the database several times a second. It has no chat, no documents, no recording, and no personal record of who actually entered the room.</p>
+  <p>This plan replaces that live path and adds the pages people asked for. The work is one sequence. Each step has a finished result before the next step starts.</p>
+  <div class="keep">
+    <strong>Team meetings are out of this plan.</strong>
+    Do not change team pages, team invites, team scheduling, or the team meeting screen that says the live room is coming soon. Those routes keep working as they do now.
+  </div>
+  <h3>What will be true when the plan is finished</h3>
+  <ul>
+    <li>The public site is a full landing page, then a meetings page with two choices: Individual and Host.</li>
+    <li>Every person who logs in gets a dashboard with their account, coming meetings, past meetings, documents, and recordings.</li>
+    <li>Each Individual meeting and each Host meeting lasts 40 minutes and then closes.</li>
+    <li>A room carries camera, voice, one live screen, documents, and chat at the same time without freezing.</li>
+    <li>A recording made in the room appears on the dashboard of the people from that meeting.</li>
+    <li>PostgreSQL stores the details. Video files and documents live in file storage.</li>
+    <li>The service is sized for 500 live meetings at the same time, with up to 8 people in a room.</li>
+  </ul>
+</section>
+
+<section class="section">
+  <p class="kicker">02 · Locked choices</p>
+  <h2>One way of building it</h2>
+  <p>These choices are settled. Later steps follow them. We do not keep the old mesh call beside the new one.</p>
+  <table>
+    <tr><th>Job</th><th>What we use</th><th>Why</th></tr>
+    <tr><td>Camera, voice, live screen</td><td>LiveKit, as a media server cluster</td><td>Each person uploads once. The server copies the stream out. A screen starting does not restart everyone else’s camera.</td></tr>
+    <tr><td>People who cannot reach LiveKit directly</td><td>coturn</td><td>Fallback only. Most calls go straight to LiveKit.</td></tr>
+    <tr><td>Chat and “a file is ready”</td><td>A WebSocket on our app, fanned out with Redis</td><td>The messages are tiny. They never travel inside the video.</td></tr>
+    <tr><td>Chat history, people, join times, file records, recording records</td><td>PostgreSQL</td><td>This is the detail we need to show later. Writes happen in the background of the call.</td></tr>
+    <tr><td>Document bytes and recording video</td><td>S3-compatible storage, Cloudflare R2</td><td>The browser uploads and downloads files directly. LiveKit writes the recording there.</td></tr>
+    <tr><td>PDF preview inside the room</td><td>PDF.js</td><td>Opens the file beside the call. The call does not wait for it.</td></tr>
+    <tr><td>Meeting length</td><td>40 minutes, closed by the server</td><td>The clock does not depend on someone pressing leave.</td></tr>
+    <tr><td>Room size</td><td>8 people</td><td>The link, the dashboard, and the live room all use the same limit.</td></tr>
+    <tr><td>Clock</td><td>Pakistan time, as today</td><td>This plan does not add other time zones.</td></tr>
+  </table>
+  <div class="note">
+    The earlier idea of sending offers and answers through our own socket is not a separate system. LiveKit already carries that for audio, video, and screen. Our socket is only for chat and document notices.
+  </div>
+</section>
+
+<section class="section">
+  <p class="kicker">03 · Design flow</p>
+  <h2>Pages, in the order a person sees them</h2>
+  <table class="flow">
+    <tr>
+      <td><span>1</span>Landing page</td>
+      <td><span>2</span>Meetings<br>Individual or Host</td>
+      <td><span>3</span>Dashboard after login</td>
+      <td><span>4</span>The 40-minute room</td>
+    </tr>
+  </table>
+  <p>A logged-in person who opens the landing page goes to the dashboard. Team URLs are not linked from these new pages and are not edited.</p>
+
+  <h3>Landing page</h3>
+  <p>A full first screen, then three short bands. Same colours as Niko now: cream page, forest green, gold line, serif headlines.</p>
+  <ul>
+    <li><strong>Header.</strong> Niko on the left. Log in on the right. No Individual / Teams switch on this page.</li>
+    <li><strong>Hero, two columns on a wide screen, stacked on a phone.</strong> Left: small label “Niko”, the headline “A quiet room for a 40-minute meeting.”, a gold line, and one sentence: camera, one shared screen, documents, and chat, then the room closes. Buttons: “Choose a meeting” and “Create an account”. Right: a forest panel listing the four things in the room and the line “40 minutes, then it closes.”</li>
+    <li><strong>Three cards.</strong> Individual — one person, 40 minutes. Host — a room for up to 8, with a link. Dashboard — what you keep after you leave.</li>
+    <li><strong>How it runs.</strong> Four steps: choose Individual or Host, confirm email, meet, find the meeting again on the dashboard.</li>
+    <li><strong>What stays after the call.</strong> Who the host was, who joined and at what time, the documents, and the recording if someone pressed Record.</li>
+    <li><strong>Footer.</strong> Pakistan time, log in, create account.</li>
+  </ul>
+
+  <h3>Meetings page</h3>
+  <p>Route: <strong>/meetings</strong>. This is the choice after the landing button, and the same choice from the dashboard. Two equal panels, not a small switch.</p>
+  <table>
+    <tr><th></th><th>Individual</th><th>Host</th></tr>
+    <tr><td>Meaning</td><td>Book one host for 40 minutes.</td><td>Open your own room and share the link.</td></tr>
+    <tr><td>Who</td><td>Two people. The host of that hour, and the person who booked it.</td><td>The host, plus up to 7 other people. Eight total.</td></tr>
+    <tr><td>What they set</td><td>Host email, day, and a free 40-minute start inside that host’s open hours.</td><td>Title, day, start time. The end is always 40 minutes later.</td></tr>
+    <tr><td>Who may do it</td><td>Any verified account.</td><td>Any verified account.</td></tr>
+  </table>
+  <p>Individual and Host are ways to start a meeting. They are not a permanent kind of account. A person can book someone today and host a room tomorrow. Existing team code may still mark an account as a host when someone joins a team. The new meeting actions ignore that mark. Team code itself is not edited.</p>
+
+  <h3>Dashboard</h3>
+  <p>Route: <strong>/dashboard</strong>. Login, email confirmation, and password reset land here. This replaces the old logged-in home for these new meetings. The old home can redirect here once the dashboard is real.</p>
+  <ul>
+    <li><strong>Account.</strong> Name, email, confirmed or not, member since.</li>
+    <li><strong>Coming up.</strong> Individual and Host meetings that have not ended. Title or the other person’s name, Pakistan time, host name, and Join.</li>
+    <li><strong>Past.</strong> Meetings whose 40 minutes are over. Opening one shows the host, every person, the time they joined, the time they left, the chat, and the documents.</li>
+    <li><strong>Recordings.</strong> If a video was recorded in a room this person hosted or joined, it is listed here and can be played.</li>
+    <li><strong>Empty states.</strong> A new account sees the two meeting choices and a quiet line for recordings: “Recordings you make in a room will show up here.”</li>
+  </ul>
+
+  <h3>The room</h3>
+  <p>One screen for the whole 40 minutes. Large stage for the person speaking, or for the screen if someone is sharing. Small tiles for the others. A countdown from 40:00. Buttons: microphone, camera, share screen, stop share, chat, documents, record, leave. Chat and documents sit in a side panel so the video stays put. When the server ends the room, the page says the meeting is over and links back to the dashboard.</p>
+</section>
+
+<section class="section">
+  <p class="kicker">04 · The live room</p>
+  <h2>How everything runs at once</h2>
+  <table class="cards">
+    <tr>
+      <td><strong>Voice and camera</strong>One upload each. The active speaker is shown at 720p. Everyone else is a small thumbnail. Voice stays on if the picture has to step down.</td>
+      <td><strong>One screen</strong>Only one screen share at a time, 1080p, about 10 frames a second. The sharer uploads it once.</td>
+      <td><strong>Chat and files</strong>Chat is text on the socket. A file goes to R2. The room only hears “file ready”, then each person downloads it.</td>
+    </tr>
+  </table>
+  <h3>Quality rules</h3>
+  <ul>
+    <li>Audio is Opus, and it is the last thing to be reduced.</li>
+    <li>Camera uses three sizes. The room shows the sharp one for the speaker and the small one for the rest.</li>
+    <li>Screen share uses the detail setting, not the motion setting used for a face.</li>
+    <li>A second person pressing Share is told the screen is already taken.</li>
+    <li>At 40 minutes LiveKit closes the room. Presence, chat, and the recording stop with it.</li>
+    <li>Join is refused at 8 people. The Host form cannot offer more than 8. The old limit of 50 is removed for new links.</li>
+  </ul>
+  <h3>Record</h3>
+  <p>The host of that meeting can press Record once. LiveKit writes the video to R2. PostgreSQL stores who started it, which meeting, when it started, how long it is, and the storage key. It does not store the video bytes.</p>
+  <p>The recording appears on the dashboard of the person who pressed Record, and on the past meeting of everyone who joined that room.</p>
+  <h3>Five hundred rooms</h3>
+  <p>Five hundred rooms of up to 8 people is about 4,000 connections. A few LiveKit machines sit behind a load balancer. One Redis carries chat and file notices. PostgreSQL keeps the records. R2 keeps the files and recordings. coturn is only for people who cannot reach LiveKit.</p>
+  <p>This is a peak of 500 open rooms, not 500 rooms one after another. The 40-minute end is what frees a machine. A room that is over must not keep sending video.</p>
+</section>
+
+<section class="section">
+  <p class="kicker">05 · Records</p>
+  <h2>What PostgreSQL will show</h2>
+  <p>After this plan, PostgreSQL can show the details of a meeting. It still will not contain the video file or the document bytes.</p>
+  <table>
+    <tr><th>Question</th><th>Where the answer lives</th></tr>
+    <tr><td>Who was the host?</td><td>The meeting row. Individual: the person whose hour was booked. Host: the person who created the link.</td></tr>
+    <tr><td>Who joined, and at what time?</td><td>An attendance row written when someone enters the live room, and updated when they leave. This is the real join time, not the time the meeting was booked.</td></tr>
+    <tr><td>Who was invited or booked before the call?</td><td>The existing guest and booking rows stay. They mean “this person has a seat”, not “this person is in the room now”.</td></tr>
+    <tr><td>What was said in chat?</td><td>A message row: meeting, person, text, time. Saved from the socket without blocking the next message.</td></tr>
+    <tr><td>Which files were shared?</td><td>A file row: name, size, who uploaded it, when, and the R2 key. The bytes stay in R2.</td></tr>
+    <tr><td>Is there a recording?</td><td>A recording row: who pressed Record, start, length, and the R2 key. The video stays in R2. The dashboard plays it from there.</td></tr>
+  </table>
+  <p>The old live tables, call presence and call signals, are emptied and then dropped in the media step. They are a heartbeat, not a history. New attendance rows are the history.</p>
+  <h3>Other record rules</h3>
+  <ul>
+    <li>A meeting moves to Past when its end time is reached, even if nobody opens the site.</li>
+    <li>Booking the same person twice for overlapping times is checked again inside the database transaction, for both people, before the row is saved.</li>
+    <li>A decline or cancel link expires. It cannot be used after the meeting has ended.</li>
+    <li>Reminders are sent by a separate worker, not by a timer inside the web process, so a restart does not silently skip them.</li>
+  </ul>
+</section>
+
+<section class="section">
+  <p class="kicker">06 · Steps</p>
+  <h2>Execute in this order</h2>
+  <p>Do not start a step until the previous one matches its “Done when”. Team files stay untouched in every step.</p>
+
+  <div class="step">
+    <p class="tag">Step 1 · Public pages</p>
+    <h3>Landing page and the meetings choice</h3>
+    <ul>
+      <li>Build the landing layout in section 03: header, hero, three cards, four steps, what you keep, footer.</li>
+      <li>Build <strong>/meetings</strong> with two panels, Individual and Host. The forms can show the fields and the 40-minute rule before the save works.</li>
+      <li>Point “Choose a meeting” and “Create an account” at the right pages. Log in stays log in.</li>
+      <li>Leave every <strong>/teams</strong> route as it is. Do not put Teams on the new landing.</li>
+    </ul>
+    <p class="small"><strong>Done when.</strong> A visitor can read the whole landing, open the meetings page, and see Individual and Host as two clear choices on a phone and on a wide screen.</p>
+  </div>
+
+  <div class="step">
+    <p class="tag">Step 2 · Dashboard shell</p>
+    <h3>A home for every logged-in person</h3>
+    <ul>
+      <li>Add <strong>/dashboard</strong> with account, coming up, past, and recordings.</li>
+      <li>Send login, confirmed email, and password reset to the dashboard.</li>
+      <li>Show real account details from the user row. Show empty coming, past, and recordings until step 3 and step 7 fill them.</li>
+      <li>Put “Individual” and “Host” on the dashboard so a person can start either meeting.</li>
+    </ul>
+    <p class="small"><strong>Done when.</strong> Any verified person can log in and see their own name and email, the two ways to meet, and a clear empty recordings area.</p>
+  </div>
+
+  <div class="step">
+    <p class="tag">Step 3 · Meeting records</p>
+    <h3>40-minute Individual and Host meetings</h3>
+    <ul>
+      <li>Individual booking lasts 40 minutes, still inside the host’s open hours, still in Pakistan time.</li>
+      <li>Host creation asks for title, day, and start. End is start plus 40 minutes. Capacity is 1 to 8.</li>
+      <li>Any verified person may book and may host. Overlap is rejected inside one transaction for both people.</li>
+      <li>Add attendance: person, meeting, joined at, left at. Add file, chat, and recording tables now, even though the room fills them later.</li>
+      <li>A job marks a meeting past at its end time. Dashboard Coming up and Past read these rows.</li>
+      <li>Opening a past meeting shows host, people, and join and leave times. Chat, files, and recording can be empty until their steps.</li>
+    </ul>
+    <p class="small"><strong>Done when.</strong> A person can create both kinds of meeting, see them under Coming up, and see them move to Past after the end time, with host and seat details stored in PostgreSQL.</p>
+  </div>
+
+  <div class="step">
+    <p class="tag">Step 4 · Live video and screen</p>
+    <h3>LiveKit, one upload, a hard stop</h3>
+    <ul>
+      <li>Add a LiveKit room per meeting. A person can enter only if they are the host or they hold a seat, and only before the end time.</li>
+      <li>Camera and microphone use simulcast. The stage shows the speaker at 720p and the others as thumbnails.</li>
+      <li>One screen share, 1080p, about 10 frames a second. The share button reports when the screen is taken.</li>
+      <li>Add coturn as the fallback ICE server.</li>
+      <li>On enter, write joined-at. On leave, or when the room is closed, write left-at.</li>
+      <li>At 40 minutes the server closes the LiveKit room and the page returns toward the dashboard.</li>
+      <li>Remove the old poll of <strong>/api/call</strong> and stop writing call signals and presence. The mesh call does not stay as a backup.</li>
+    </ul>
+    <p class="small"><strong>Done when.</strong> Two people, then eight, can meet for a short call, one of them can share a screen, and the room closes by itself at the end time. A refresh does not create a second seat.</p>
+  </div>
+</section>
+
+<section class="section">
+  <p class="kicker">06 · Steps, continued</p>
+  <h2>Chat, documents, recording, then scale</h2>
+
+  <div class="step">
+    <p class="tag">Step 5 · Live chat</p>
+    <h3>Text beside the video</h3>
+    <ul>
+      <li>Open a WebSocket for members of that room. Redis publishes each message to the other sockets.</li>
+      <li>Save each message to PostgreSQL after it is accepted. A slow save does not block the next line of chat.</li>
+      <li>Show the chat in the side panel. On a past meeting, show the same messages in time order.</li>
+      <li>Limit length and how often one person can send. Chat never carries a file.</li>
+    </ul>
+    <p class="small"><strong>Done when.</strong> People in one room see each other’s messages immediately, and those messages are still on the past meeting after the room has closed.</p>
+  </div>
+
+  <div class="step">
+    <p class="tag">Step 6 · Documents</p>
+    <h3>Files that do not touch the video</h3>
+    <ul>
+      <li>The room asks the app for a presigned upload to R2. The browser sends the file straight there.</li>
+      <li>The app saves the file row, then the socket tells the room “file ready”: name, size, who, and id. Not the file itself.</li>
+      <li>Others download by a short-lived link. A PDF can open with PDF.js in the panel. Images can open there too.</li>
+      <li>Cap size and type. The upload shows its own progress and can fail without dropping the call.</li>
+      <li>The past meeting and the dashboard list every file from that person’s meetings.</li>
+    </ul>
+    <p class="small"><strong>Done when.</strong> Someone can share a screen and upload a PDF in the same minute, the call stays up, and the file is listed after the meeting.</p>
+  </div>
+
+  <div class="step">
+    <p class="tag">Step 7 · Recording</p>
+    <h3>The video the dashboard can play</h3>
+    <ul>
+      <li>The host sees Record. One recording per meeting.</li>
+      <li>LiveKit egress writes the file to R2. PostgreSQL stores the person, the meeting, the start, the length, and the key.</li>
+      <li>Stopping the recording, or hitting 40 minutes, finishes the file.</li>
+      <li>The dashboard Recordings list plays it. The past meeting links to the same video for everyone who joined.</li>
+    </ul>
+    <p class="small"><strong>Done when.</strong> A host records a short room, leaves, logs in again, and plays that video from the dashboard. Another person from the same room can open it from the past meeting.</p>
+  </div>
+
+  <div class="step">
+    <p class="tag">Step 8 · Hold the load</p>
+    <h3>Five hundred rooms, without the old stalls</h3>
+    <ul>
+      <li>Run LiveKit as more than one machine, with a load balancer. Redis holds chat fan-out and short-lived room notices.</li>
+      <li>Rate-limit login, signup, password reset, chat, and uploads.</li>
+      <li>Move reminder email onto the worker that already closes ended meetings. If a send fails, that person’s reminder can be tried again. A success for one person is not treated as a success for everyone.</li>
+      <li>Signup no longer tells a stranger that an email is already registered. The same confirmation page is shown either way.</li>
+      <li>Load-test toward 500 simultaneous rooms: many rooms of 2, and a smaller set of full rooms of 8, with one screen and a few chat lines and one upload in sample rooms.</li>
+    </ul>
+    <p class="small"><strong>Done when.</strong> A test run keeps video, one screen, chat, and an upload moving together, rooms close at 40 minutes, and PostgreSQL is not receiving a poll from every person several times a second.</p>
+  </div>
+</section>
+
+<section class="section">
+  <p class="kicker">07 · Check</p>
+  <h2>What each area must satisfy</h2>
+  <table>
+    <tr><th>Area</th><th>It is finished only if</th></tr>
+    <tr><td>Landing</td><td>The full layout is readable on a phone and on a wide screen, and it leads to meetings or an account.</td></tr>
+    <tr><td>Meetings</td><td>Individual books one 40-minute pair. Host creates one 40-minute room of at most 8. Both reject a time that overlaps.</td></tr>
+    <tr><td>Dashboard</td><td>Account, coming, and past are that person’s own data. A recording they made, or a room they joined that was recorded, can be played.</td></tr>
+    <tr><td>Room</td><td>Voice, camera, one screen, chat, and a document work in the same 40 minutes. The server closes the room at the end.</td></tr>
+    <tr><td>PostgreSQL</td><td>It can show host, members, join time, leave time, chat, file name and key, and recording name and key. It does not hold the video or the file bytes.</td></tr>
+    <tr><td>Scale</td><td>The design target is 500 live rooms. The test in step 8 is the proof we keep, not a guess.</td></tr>
+    <tr><td>Teams</td><td>No team page, invite, schedule, or coming-soon meeting screen was changed.</td></tr>
+  </table>
+  <h3>Build order, on one line</h3>
+  <p>Landing and the Individual / Host page, then the dashboard, then 40-minute records, then LiveKit video and screen, then chat, then documents, then recording, then the 500-room hardening. Team meetings stay where they are for the whole sequence.</p>
+  <div class="note">
+    Start at step 1. Do not open LiveKit, R2, or recording work before the dashboard and the 40-minute meeting rows exist. Those later steps need a meeting id, a host, and a person to attach the file and the video to.
+  </div>
+</section>
+
+</body>
+</html>

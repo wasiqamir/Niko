@@ -1,6 +1,5 @@
 import { Suspense } from "react";
-import { AuthFrame } from "@/components/auth-frame";
-import { LoginForm } from "@/components/login-form";
+import { DualAuth } from "@/components/dual-auth";
 
 export const metadata = {
   title: "Log in",
@@ -10,15 +9,9 @@ export default function LoginPage(props: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   return (
-    <AuthFrame
-      title="Welcome back"
-      subtitle="Log in with the email you confirmed. Unconfirmed accounts stay closed."
-      alternate={{ href: "/signup", label: "Create account" }}
-    >
-      <Suspense fallback={<div className="h-64 rounded-3xl bg-line/50" />}>
-        <LoginLoader searchParams={props.searchParams} />
-      </Suspense>
-    </AuthFrame>
+    <Suspense fallback={<div className="min-h-screen bg-[#efeaff]" />}>
+      <LoginLoader searchParams={props.searchParams} />
+    </Suspense>
   );
 }
 
@@ -34,5 +27,5 @@ async function LoginLoader({
       ? next
       : undefined;
 
-  return <LoginForm nextPath={nextPath} />;
+  return <DualAuth nextPath={nextPath} />;
 }

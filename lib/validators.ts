@@ -16,9 +16,6 @@ export const signupSchema = z.object({
     .min(8, "Use at least 8 characters.")
     .max(128, "Use 128 characters or fewer."),
   confirmPassword: z.string(),
-  accountType: z.enum(["host", "participant"], {
-    error: "Choose how you will use Niko.",
-  }),
 });
 
 export const loginSchema = z.object({
@@ -39,7 +36,7 @@ export type AuthState = {
   email?: string;
   unverified?: boolean;
   fieldErrors?: Partial<
-    Record<"name" | "email" | "password" | "confirmPassword" | "accountType", string[]>
+    Record<"name" | "email" | "password" | "confirmPassword", string[]>
   >;
 };
 

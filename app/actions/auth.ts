@@ -1,13 +1,23 @@
 "use server";
 
 import { redirect, unstable_rethrow } from "next/navigation";
+import { headers } from "next/headers";
+import { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { createSession, destroySession } from "@/lib/session";
 import { hashToken } from "@/lib/tokens";
 import { sendAccountVerification, sendPasswordReset } from "@/lib/email";
 import { activateTeamAfterVerify } from "@/lib/teams";
+import { allowRate } from "@/lib/rate-limit";
 import { loginSchema, resetPasswordSchema, signupSchema, type AuthState } from "@/lib/validators";
+
+const LIMITED = { error: "Too many attempts. Wait a few minutes." };
+
+async function callerKey() {
+  const headerList = await headers();
+  return headerList.get("x-forwarded-for")?.split(",")[0]?.trim() || headerList.get("x-real-ip") || "local";
+}
 
 function fieldErrors(error: {
   flatten: () => { fieldErrors: AuthState["fieldErrors"] };
@@ -28,7 +38,6 @@ export async function signup(_state: AuthState, formData: FormData): Promise<Aut
     email: formData.get("email"),
     password: formData.get("password"),
     confirmPassword: formData.get("confirmPassword"),
-    accountType: formData.get("accountType"),
   });
 
   if (!parsed.success) return fieldErrors(parsed.error);
@@ -37,12 +46,21 @@ export async function signup(_state: AuthState, formData: FormData): Promise<Aut
     return { fieldErrors: { confirmPassword: ["Passwords do not match."] } };
   }
 
-  const { name, email, password, accountType } = parsed.data;
+  const { name, email, password } = parsed.data;
+  if (!(await allowRate(`signup:${await callerKey()}`, 5, 10 * 60 * 1000))) return LIMITED;
 
   try {
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) {
-      return { error: "An account with this email already exists. Log in instead." };
+      if (!existing.emailVerifiedAt) {
+        try {
+          await sendAccountVerification(existing);
+        } catch (error) {
+          unstable_rethrow(error);
+          console.error(error);
+        }
+      }
+      redirect(`/check-email?email=${encodeURIComponent(email)}`);
     }
 
     const user = await prisma.user.create({
@@ -50,7 +68,7 @@ export async function signup(_state: AuthState, formData: FormData): Promise<Aut
         name,
         email,
         passwordHash: await hashPassword(password),
-        accountType: accountType === "host" ? "HOST" : "PARTICIPANT",
+        accountType: "HOST",
       },
     });
 
@@ -62,6 +80,9 @@ export async function signup(_state: AuthState, formData: FormData): Promise<Aut
     }
   } catch (error) {
     unstable_rethrow(error);
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      redirect(`/check-email?email=${encodeURIComponent(email)}`);
+    }
     console.error(error);
     return { error: "We couldn't create your account. Try again." };
   }
@@ -76,6 +97,7 @@ export async function login(_state: AuthState, formData: FormData): Promise<Auth
   });
 
   if (!parsed.success) return fieldErrors(parsed.error);
+  if (!(await allowRate(`login:${await callerKey()}:${parsed.data.email}`, 10, 10 * 60 * 1000))) return LIMITED;
 
   try {
     const user = await prisma.user.findUnique({ where: { email: parsed.data.email } });
@@ -94,7 +116,7 @@ export async function login(_state: AuthState, formData: FormData): Promise<Auth
     }
 
     await createSession(user.id);
-    redirect(safeNext(formData.get("next")) ?? "/home");
+    redirect(safeNext(formData.get("next")) ?? "/dashboard");
   } catch (error) {
     unstable_rethrow(error);
     console.error(error);
@@ -157,6 +179,7 @@ export async function requestPasswordReset(
   }
 
   const email = parsed.data.email;
+  if (!(await allowRate(`reset:${await callerKey()}:${email}`, 5, 15 * 60 * 1000))) return LIMITED;
 
   try {
     const user = await prisma.user.findUnique({ where: { email } });
@@ -218,7 +241,7 @@ export async function resetPassword(_state: AuthState, formData: FormData): Prom
     return { error: "We couldn't save that password. Try again." };
   }
 
-  redirect("/home");
+  redirect("/dashboard");
 }
 
 export async function verifyEmail(_state: AuthState, formData: FormData): Promise<AuthState> {
@@ -259,5 +282,5 @@ export async function verifyEmail(_state: AuthState, formData: FormData): Promis
     return { error: "We couldn't confirm that email. Try again." };
   }
 
-  redirect("/home");
+  redirect("/dashboard");
 }
