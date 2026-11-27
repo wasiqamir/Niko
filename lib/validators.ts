@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { DashBundle } from "@/lib/dashboard-types";
 
 export const signupSchema = z.object({
   name: z
@@ -33,8 +34,11 @@ export const resetPasswordSchema = z.object({
 
 export type AuthState = {
   error?: string;
+  ok?: boolean;
   email?: string;
   unverified?: boolean;
+  next?: string;
+  workspace?: DashBundle;
   fieldErrors?: Partial<
     Record<"name" | "email" | "password" | "confirmPassword", string[]>
   >;

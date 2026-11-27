@@ -117,7 +117,7 @@ async function JoinCard({
             href={
               user
                 ? `/m/${link.code}/call`
-                : `/login?next=${encodeURIComponent(`/m/${link.code}/call`)}`
+                : `/signin?next=${encodeURIComponent(`/m/${link.code}/call`)}`
             }
           />
         ) : null}

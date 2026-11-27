@@ -14,7 +14,7 @@ export default function VerifyEmailPage(props: {
     <AuthFrame
       title="Confirm your email"
       subtitle="Niko waits for this button, so a preview of the link cannot open the account by itself."
-      alternate={{ href: "/login", label: "Log in" }}
+      alternate={{ href: "/signin", label: "Log in" }}
     >
       <Suspense fallback={<div className="h-24 rounded-3xl bg-line/50" />}>
         <VerifyEmail searchParams={props.searchParams} />

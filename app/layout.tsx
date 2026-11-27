@@ -1,5 +1,8 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Fraunces, Geist, Plus_Jakarta_Sans } from "next/font/google";
+import { AppToaster } from "@/components/app-toaster";
+import { WorkspaceFrame } from "@/components/workspace-frame";
 import "./globals.css";
 
 const geist = Geist({
@@ -42,7 +45,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <div className="orb absolute -right-20 top-1/4 h-[22rem] w-[22rem] rounded-full bg-gold/30 blur-3xl [animation-delay:-7s]" />
           <div className="orb absolute bottom-[-8rem] left-1/3 h-[18rem] w-[18rem] rounded-full bg-clay/15 blur-3xl [animation-delay:-12s]" />
         </div>
-        {children}
+        <AppToaster />
+        <Suspense fallback={children}>
+          <WorkspaceFrame>{children}</WorkspaceFrame>
+        </Suspense>
       </body>
     </html>
   );

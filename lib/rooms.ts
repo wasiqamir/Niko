@@ -10,7 +10,7 @@ import { publishRoom } from "@/lib/redis";
 import { getOpenHours } from "@/lib/schedule";
 import { formatMeetingWhen, parseDateKey, zonedDate, zonedParts } from "@/lib/time";
 
-export const MEETING_MS = 40 * 60 * 1000;
+export const MEETING_MS = 15 * 60 * 1000;
 export const FILE_LIMIT = 20 * 1024 * 1024;
 export const CHAT_LIMIT = 500;
 
@@ -124,7 +124,7 @@ export async function createIndividualRoom(input: { guestId: string; hostEmail: 
 
   const hours = await getOpenHours(host.id);
   if (!spanFitsOpenHours(hours, window.start, window.end)) {
-    return { error: "That 40-minute meeting does not sit inside the host’s open hours." };
+    return { error: "That 15-minute meeting does not sit inside the host’s open hours." };
   }
 
   try {
@@ -349,8 +349,8 @@ export async function deleteUpcomingRoom(userId: string, code: string) {
     },
   });
   if (!room || room.seats.length === 0) return { error: "That meeting is not on your list." };
-  const stillUpcoming = room.status === "UPCOMING" && room.endAt.getTime() > Date.now() && room.attendance.length === 0;
-  if (!stillUpcoming) return { error: "That meeting can no longer be deleted." };
+  const ended = room.status !== "UPCOMING" || room.endAt.getTime() <= Date.now();
+  if (ended) return { error: "That meeting can no longer be deleted." };
   if (room.hostId === userId) {
     await prisma.room.delete({ where: { id: room.id } });
     await closeLiveKit(room.code);

@@ -1,13 +1,35 @@
 "use client";
 
-import { useActionState, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useActionState, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useFormStatus } from "react-dom";
+import toast from "react-hot-toast";
 import { login, signup } from "@/app/actions/auth";
+import { useOpenWorkspace } from "@/components/workspace-cache";
 import { ResendForm } from "@/components/resend-form";
 import { firstError, type AuthState } from "@/lib/validators";
 
 type Tab = "signin" | "create";
+const FILL = "Please fill this to proceeds.";
+const DRAFT_KEY = "niko-auth-draft";
+const quiet =
+  "outline-none focus:border-[#6d4dff]! focus:shadow-none! focus:ring-0! focus:outline-none! focus-visible:border-[#6d4dff]! focus-visible:shadow-none! focus-visible:ring-0! focus-visible:outline-none!";
+
+type Draft = {
+  name?: string;
+  email?: string;
+  password?: string;
+  confirm?: string;
+};
+
+function readDraft(): Draft {
+  try {
+    return JSON.parse(window.sessionStorage.getItem(DRAFT_KEY) || "{}") as Draft;
+  } catch {
+    return {};
+  }
+}
 
 export function DualAuth({
   tab = "signin",
@@ -16,10 +38,26 @@ export function DualAuth({
   tab?: Tab;
   nextPath?: string;
 }) {
+  const router = useRouter();
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const dark = theme === "dark";
 
-  const toggleTheme = () => setTheme((value) => (value === "light" ? "dark" : "light"));
+  useEffect(() => {
+    router.prefetch("/dashboard");
+    router.prefetch("/meetings");
+  }, [router]);
+
+  useEffect(() => {
+    setTheme(window.localStorage.getItem("niko-theme") === "dark" ? "dark" : "light");
+  }, []);
+
+  const toggleTheme = () => {
+    setTheme((value) => {
+      const next = value === "light" ? "dark" : "light";
+      window.localStorage.setItem("niko-theme", next);
+      return next;
+    });
+  };
 
   return (
     <FitScreen dark={dark}>
@@ -91,8 +129,84 @@ function PersonalPanel({
   theme: "light" | "dark";
 }) {
   const [tab, setTab] = useState<Tab>(initialTab);
+
+  function chooseTab(next: Tab) {
+    setTab(next);
+    const path = next === "create" ? "/signup" : "/signin";
+    document.title = next === "create" ? "Create account · Niko" : "Sign in · Niko";
+    const nextUrl = `${path}${window.location.search}`;
+    if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+      window.history.replaceState(window.history.state, "", nextUrl);
+    }
+  }
+
+  useEffect(() => {
+    const path = initialTab === "create" ? "/signup" : "/signin";
+    if (window.location.pathname !== path) {
+      window.history.replaceState(window.history.state, "", `${path}${window.location.search}`);
+    }
+  }, [initialTab]);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [remember, setRemember] = useState(false);
+  const [gap, setGap] = useState("");
+  const [ready, setReady] = useState(false);
   const [loginState, loginAction] = useActionState(login, {} as AuthState);
   const [signupState, signupAction] = useActionState(signup, {} as AuthState);
+  useOpenWorkspace(loginState);
+
+  useEffect(() => {
+    const draft = readDraft();
+    setName((current) => current || draft.name || "");
+    setEmail((current) => current || draft.email || "");
+    setPassword((current) => current || draft.password || "");
+    setConfirm((current) => current || draft.confirm || "");
+    setRemember((current) => current || window.localStorage.getItem("niko-remember") === "1");
+    setReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ name, email, password, confirm }));
+    window.localStorage.setItem("niko-remember", remember ? "1" : "0");
+  }, [ready, name, email, password, confirm, remember]);
+
+  useEffect(() => {
+    if (loginState.error) toast.error(loginState.error);
+  }, [loginState.error]);
+
+  useEffect(() => {
+    if (signupState.error) toast.error(signupState.error);
+  }, [signupState.error]);
+
+  function blockEmpty(event: FormEvent<HTMLFormElement>) {
+    const form = event.currentTarget;
+    const fields = [...form.querySelectorAll<HTMLInputElement>("input[name]:not([type='hidden']):not([type='checkbox'])")];
+    for (const field of fields) {
+      const empty = !field.value.trim();
+      const short = field.minLength > 0 && field.value.length > 0 && field.value.length < field.minLength;
+      if (empty || short) {
+        event.preventDefault();
+        setGap(field.name);
+        field.focus();
+        toast.error(empty ? FILL : "Use at least 8 characters.");
+        return;
+      }
+      if (field.name === "confirmPassword") {
+        const password = form.elements.namedItem("password");
+        if (password instanceof HTMLInputElement && password.value !== field.value) {
+          event.preventDefault();
+          setGap("confirmPassword");
+          field.focus();
+          toast.error("Passwords do not match.");
+          return;
+        }
+      }
+    }
+    setGap("");
+  }
 
   return (
     <section className={`w-full min-w-0 rounded-[28px] p-4 shadow-[0_20px_60px_rgb(90_70_180_/_0.12)] sm:p-6 ${dark ? "bg-[#221c3c]" : "bg-white"}`}>
@@ -100,19 +214,19 @@ function PersonalPanel({
       <div className="mt-4 flex min-w-0 flex-col items-stretch gap-4 md:flex-row md:gap-5">
         <BrandSide />
         <div className={`min-w-0 rounded-[22px] border p-4 shadow-[0_12px_30px_rgb(109_77_255_/_0.06)] sm:p-5 md:flex-1 ${dark ? "border-[#3a3260] bg-[#1b1633]" : "border-[#f3effc] bg-white"}`}>
-          <Tabs dark={dark} tab={tab} second="Create Account" onChange={setTab} />
+          <Tabs dark={dark} tab={tab} second="Create Account" onChange={chooseTab} />
           {tab === "signin" ? (
-            <form action={loginAction} className="mt-5">
+            <form action={loginAction} noValidate onSubmit={blockEmpty} className="mt-5">
               {nextPath ? <input type="hidden" name="next" value={nextPath} /> : null}
               <h2 className="text-[1.35rem] font-extrabold">Welcome Back 👋</h2>
               <p className={`mt-1 text-[13px] ${dark ? "text-[#c8c2de]" : "text-[#8a84a6]"}`}>Sign in to continue to your account</p>
               <div className="mt-4 space-y-3">
-                <IconField id="personal-email" name="email" type="email" label="Email address" autoComplete="email" icon={<MailIcon />} error={firstError(loginState.fieldErrors?.email)} dark={dark} />
-                <PasswordField id="personal-password" name="password" label="Password" autoComplete="current-password" error={firstError(loginState.fieldErrors?.password)} dark={dark} />
+                <IconField id="personal-email" name="email" type="email" label="Email address" autoComplete="email" icon={<MailIcon />} value={email} onValue={setEmail} error={gap === "email" ? FILL : firstError(loginState.fieldErrors?.email)} dark={dark} />
+                <PasswordField id="personal-password" name="password" label="Password" autoComplete="current-password" value={password} onValue={setPassword} error={gap === "password" ? FILL : firstError(loginState.fieldErrors?.password)} dark={dark} />
               </div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
                 <label className="inline-flex items-center gap-2">
-                  <input type="checkbox" name="remember" className="h-3.5 w-3.5 rounded border-[#d9d3ea]" />
+                  <input type="checkbox" name="remember" checked={remember} onChange={(event) => setRemember(event.target.checked)} className="h-3.5 w-3.5 rounded border-[#d9d3ea] accent-[#6d4dff]" />
                   Remember me
                 </label>
                 <Link href="/forgot-password" className="font-semibold text-[#6d4dff]">Forgot password?</Link>
@@ -126,21 +240,20 @@ function PersonalPanel({
                   <ResendForm email={loginState.email} />
                 </div>
               ) : null}
-              <SocialRow />
               <p className={`mt-4 text-center text-[12.5px] ${dark ? "text-[#c8c2de]" : "text-[#8a84a6]"}`}>
                 Don&apos;t have an account?{" "}
-                <button type="button" onClick={() => setTab("create")} className="font-bold text-[#6d4dff]">Create one</button>
+                <button type="button" onClick={() => chooseTab("create")} className="font-bold text-[#6d4dff]">Create one</button>
               </p>
             </form>
           ) : (
-            <form action={signupAction} className="mt-5">
+            <form action={signupAction} noValidate onSubmit={blockEmpty} className="mt-5">
               <h2 className="text-[1.35rem] font-extrabold">Create your account</h2>
               <p className={`mt-1 text-[13px] ${dark ? "text-[#c8c2de]" : "text-[#8a84a6]"}`}>It stays free. We email you a link to confirm it.</p>
               <div className="mt-4 space-y-3">
-                <IconField id="personal-name" name="name" label="Your name" autoComplete="name" icon={<UserIcon />} error={firstError(signupState.fieldErrors?.name)} dark={dark} />
-                <IconField id="personal-new-email" name="email" type="email" label="Email address" autoComplete="email" icon={<MailIcon />} error={firstError(signupState.fieldErrors?.email)} dark={dark} />
-                <PasswordField id="personal-new-password" name="password" label="Password" autoComplete="new-password" error={firstError(signupState.fieldErrors?.password)} dark={dark} />
-                <PasswordField id="personal-confirm" name="confirmPassword" label="Confirm password" autoComplete="new-password" error={firstError(signupState.fieldErrors?.confirmPassword)} dark={dark} />
+                <IconField id="personal-name" name="name" label="Your name" autoComplete="name" icon={<UserIcon />} value={name} onValue={setName} error={gap === "name" ? FILL : firstError(signupState.fieldErrors?.name)} dark={dark} />
+                <IconField id="personal-new-email" name="email" type="email" label="Email address" autoComplete="email" icon={<MailIcon />} value={email} onValue={setEmail} error={gap === "email" ? FILL : firstError(signupState.fieldErrors?.email)} dark={dark} />
+                <PasswordField id="personal-new-password" name="password" label="Password" autoComplete="new-password" value={password} onValue={setPassword} error={gap === "password" ? FILL : firstError(signupState.fieldErrors?.password)} dark={dark} />
+                <PasswordField id="personal-confirm" name="confirmPassword" label="Confirm password" autoComplete="new-password" value={confirm} onValue={setConfirm} error={gap === "confirmPassword" ? FILL : firstError(signupState.fieldErrors?.confirmPassword)} dark={dark} />
               </div>
               {signupState.error ? <p className="mt-3 text-[13px] text-[#c24141]">{signupState.error}</p> : null}
               <div className="mt-4">
@@ -148,7 +261,7 @@ function PersonalPanel({
               </div>
               <p className={`mt-4 text-center text-[12.5px] ${dark ? "text-[#c8c2de]" : "text-[#8a84a6]"}`}>
                 Already have an account?{" "}
-                <button type="button" onClick={() => setTab("signin")} className="font-bold text-[#6d4dff]">Sign in</button>
+                <button type="button" onClick={() => chooseTab("signin")} className="font-bold text-[#6d4dff]">Sign in</button>
               </p>
             </form>
           )}
@@ -171,9 +284,8 @@ function PanelHead({ dark, theme, onTheme }: { dark: boolean; theme: "light" | "
         </span>
         Niko
       </Link>
-      <button type="button" onClick={onTheme} aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"} className={`grid h-8 w-14 grid-cols-2 place-items-center rounded-full text-[13px] ${dark ? "bg-[#2c2548]" : "bg-[#f4f1fb]"}`}>
-        <span aria-hidden="true">☀</span>
-        <span aria-hidden="true">☾</span>
+      <button type="button" onClick={onTheme} aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"} className={`grid h-11 w-11 place-items-center rounded-full shadow-sm ${dark ? "bg-[#16122b] text-[#ffd56a]" : "bg-white text-[#6d4dff]"}`}>
+        {theme === "dark" ? <SunIcon /> : <MoonIcon />}
       </button>
     </div>
   );
@@ -181,11 +293,12 @@ function PanelHead({ dark, theme, onTheme }: { dark: boolean; theme: "light" | "
 
 function Tabs({ dark, tab, second, onChange }: { dark: boolean; tab: Tab; second: string; onChange: (tab: Tab) => void }) {
   return (
-    <div className={`grid grid-cols-2 border-b text-center text-[13.5px] font-bold ${dark ? "border-[#3a3260]" : "border-[#efeaf8]"}`}>
-      <button type="button" onClick={() => onChange("signin")} className={`pb-2 ${tab === "signin" ? "border-b-2 border-[#6d4dff] text-[#6d4dff]" : dark ? "text-[#b7b0d4]" : "text-[#8a84a6]"}`}>
+    <div className={`relative grid grid-cols-2 border-b text-center text-[13.5px] font-bold ${dark ? "border-[#3a3260]" : "border-[#efeaf8]"}`}>
+      <span className="absolute bottom-0 h-0.5 w-1/2 bg-[#6d4dff] transition-transform duration-300" style={{ transform: tab === "create" ? "translateX(100%)" : "translateX(0)" }} />
+      <button type="button" onClick={() => onChange("signin")} className={`pb-2 ${tab === "signin" ? "text-[#6d4dff]" : dark ? "text-[#b7b0d4]" : "text-[#8a84a6]"}`}>
         Sign In
       </button>
-      <button type="button" onClick={() => onChange("create")} className={`pb-2 ${tab === "create" ? "border-b-2 border-[#6d4dff] text-[#6d4dff]" : dark ? "text-[#b7b0d4]" : "text-[#8a84a6]"}`}>
+      <button type="button" onClick={() => onChange("create")} className={`pb-2 ${tab === "create" ? "text-[#6d4dff]" : dark ? "text-[#b7b0d4]" : "text-[#8a84a6]"}`}>
         {second}
       </button>
     </div>
@@ -199,6 +312,8 @@ function IconField({
   type = "text",
   autoComplete,
   icon,
+  value,
+  onValue,
   error,
   dark,
 }: {
@@ -208,6 +323,8 @@ function IconField({
   type?: string;
   autoComplete?: string;
   icon: ReactNode;
+  value: string;
+  onValue: (value: string) => void;
   error?: string;
   dark: boolean;
 }) {
@@ -221,10 +338,13 @@ function IconField({
           name={name}
           type={type}
           required
+          value={value}
+          onChange={(event) => onValue(event.target.value)}
           placeholder={label}
           autoComplete={autoComplete}
           aria-invalid={Boolean(error)}
-          className={`h-11 w-full rounded-xl border pr-3 pl-10 text-[13.5px] outline-none focus:border-[#6d4dff] ${dark ? "border-[#3a3260] bg-[#16122b] text-white placeholder:text-[#8d87ab]" : "border-[#ece7f6] bg-white placeholder:text-[#b0aac6]"}`}
+          suppressHydrationWarning
+          className={`h-11 w-full rounded-xl border pr-3 pl-10 text-[13.5px] ${quiet} ${dark ? "border-[#3a3260] bg-[#16122b] text-white placeholder:text-[#8d87ab]" : "border-[#ece7f6] bg-white placeholder:text-[#b0aac6]"}`}
         />
       </div>
       {error ? <p className="mt-1 text-[12px] text-[#c24141]">{error}</p> : null}
@@ -237,6 +357,8 @@ function PasswordField({
   name,
   label,
   autoComplete,
+  value,
+  onValue,
   error,
   dark,
 }: {
@@ -244,6 +366,8 @@ function PasswordField({
   name: string;
   label: string;
   autoComplete: string;
+  value: string;
+  onValue: (value: string) => void;
   error?: string;
   dark: boolean;
 }) {
@@ -258,11 +382,14 @@ function PasswordField({
           name={name}
           type={shown ? "text" : "password"}
           required
-          minLength={name === "password" && autoComplete === "new-password" ? 8 : undefined}
+          minLength={autoComplete === "new-password" ? 8 : undefined}
+          value={value}
+          onChange={(event) => onValue(event.target.value)}
           placeholder={label}
           autoComplete={autoComplete}
           aria-invalid={Boolean(error)}
-          className={`h-11 w-full rounded-xl border pr-10 pl-10 text-[13.5px] outline-none focus:border-[#6d4dff] ${dark ? "border-[#3a3260] bg-[#16122b] text-white placeholder:text-[#8d87ab]" : "border-[#ece7f6] bg-white placeholder:text-[#b0aac6]"}`}
+          suppressHydrationWarning
+          className={`h-11 w-full rounded-xl border pr-10 pl-10 text-[13.5px] ${quiet} ${dark ? "border-[#3a3260] bg-[#16122b] text-white placeholder:text-[#8d87ab]" : "border-[#ece7f6] bg-white placeholder:text-[#b0aac6]"}`}
         />
         <button type="button" onClick={() => setShown((value) => !value)} aria-label={shown ? "Hide password" : "Show password"} className="absolute top-1/2 right-3 -translate-y-1/2 text-[#b0aac6]">
           <EyeIcon />
@@ -279,27 +406,6 @@ function GradientButton({ children, pendingLabel }: { children: string; pendingL
     <button type="submit" disabled={pending} className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#667bff] to-[#7a4dff] text-[14px] font-bold text-white shadow-[0_10px_22px_rgb(109_77_255_/_0.3)] disabled:opacity-60">
       {pending ? pendingLabel : children}
       {pending ? null : <span aria-hidden="true">→</span>}
-    </button>
-  );
-}
-
-function SocialRow() {
-  return (
-    <div className="mt-4">
-      <p className="text-center text-[12px] text-[#a39eb8]">or continue with</p>
-      <div className="mt-3 grid grid-cols-3 gap-2">
-        <SocialButton label="Google"><GoogleMark /></SocialButton>
-        <SocialButton label="GitHub"><GitHubMark /></SocialButton>
-        <SocialButton label="Microsoft"><MicrosoftMark /></SocialButton>
-      </div>
-    </div>
-  );
-}
-
-function SocialButton({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <button type="button" aria-label={label} className="grid h-10 place-items-center rounded-xl border border-[#ece7f6] bg-white">
-      {children}
     </button>
   );
 }
@@ -345,7 +451,7 @@ function BrandSide() {
         </div>
         <div className="min-w-0">
           <p className="truncate text-[12.5px] font-bold">Design Review</p>
-          <p className="text-[11px] text-white/70">4 people · 40 min</p>
+          <p className="text-[11px] text-white/70">4 people · 15 min</p>
         </div>
       </div>
     </aside>
@@ -370,12 +476,20 @@ function CamIcon() {
 function CalIcon() {
   return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M8 3v4M16 3v4" /></svg>;
 }
-function GoogleMark() {
-  return <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.6a6.4 6.4 0 1 0 4.3 11.1l-1.7-1.4A4.4 4.4 0 1 1 12.3 8H8V5.7h6.1A6.4 6.4 0 0 0 8 1.6z" fill="#8d89a3" /></svg>;
+function MoonIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M15.5 2.8a8.2 8.2 0 1 0 5.7 12.6A7.4 7.4 0 0 1 15.5 2.8z" fill="#6d4dff" />
+    </svg>
+  );
 }
-function GitHubMark() {
-  return <svg width="16" height="16" viewBox="0 0 24 24" fill="#8d89a3" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.1-1.47-1.1-1.47-.9-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.55-1.11-4.55-4.95 0-1.09.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02A9.56 9.56 0 0 1 12 6.8c.85 0 1.7.11 2.5.34 1.9-1.29 2.74-1.02 2.74-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.6 1.03 2.69 0 3.85-2.34 4.7-4.57 4.95.36.31.68.92.68 1.86v2.76c0 .26.18.58.69.48A10 10 0 0 0 12 2z" /></svg>;
-}
-function MicrosoftMark() {
-  return <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="6" height="6" fill="#8d89a3" /><rect x="9" y="1" width="6" height="6" fill="#8d89a3" /><rect x="1" y="9" width="6" height="6" fill="#8d89a3" /><rect x="9" y="9" width="6" height="6" fill="#8d89a3" /></svg>;
+function SunIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="4" fill="#ffd56a" />
+      <g stroke="#ffd56a" strokeWidth="1.8" strokeLinecap="round">
+        <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6" />
+      </g>
+    </svg>
+  );
 }

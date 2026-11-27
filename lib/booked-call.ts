@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 
 export async function loadBookedCall(meetingId: string) {
   const user = await getOptionalUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent(`/meetings/${meetingId}/call`)}`);
+  if (!user) redirect(`/signin?next=${encodeURIComponent(`/meetings/${meetingId}/call`)}`);
   if (!user.emailVerifiedAt) {
     redirect(`/check-email?email=${encodeURIComponent(user.email)}`);
   }

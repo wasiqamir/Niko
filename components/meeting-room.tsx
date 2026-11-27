@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { ConnectionState, Room, RoomEvent, Track, VideoPresets, VideoQuality, type LocalParticipant, type RemoteParticipant } from "livekit-client";
+import { ConnectionState, DisconnectReason, Room, RoomEvent, Track, VideoPresets, VideoQuality, type LocalParticipant, type RemoteParticipant } from "livekit-client";
 import { RecordingPlay } from "@/components/recording-play";
 
 export type RoomMessage = { id: string; body: string; at: string; userId: string; name: string };
@@ -16,7 +16,9 @@ type Tile = {
   name: string;
   camera: MediaStreamTrack | null;
   screen: MediaStreamTrack | null;
+  entire: boolean;
   speaking: boolean;
+  micOn: boolean;
   local: boolean;
 };
 
@@ -34,12 +36,11 @@ export function LiveRoom({
   endsAt,
   livekitUrl,
   livekitToken,
-  socketUrl,
   socketToken,
   messages,
   selfId,
+  hostId = "",
   isHost = false,
-  recordingStatus = "none",
   exitTo = "/dashboard",
   visitor = false,
   displayName = "",
@@ -56,6 +57,7 @@ export function LiveRoom({
   messages: RoomMessage[];
   files: RoomFile[];
   selfId: string;
+  hostId?: string;
   isHost?: boolean;
   recordingStatus?: "none" | "recording" | "finishing" | "ready" | "failed";
   exitTo?: string;
@@ -68,39 +70,55 @@ export function LiveRoom({
   const roomRef = useRef<Room | null>(null);
   const [tiles, setTiles] = useState<Tile[]>([]);
   const [status, setStatus] = useState(livekitToken ? "Connecting…" : "Add the LiveKit keys in .env, then restart the app.");
-  const [mic, setMic] = useState(startMic);
-  const [cam, setCam] = useState(startVideo);
+  const [mic, setMic] = useState(false);
+  const [cam, setCam] = useState(false);
   const [timeLeft, setTimeLeft] = useState(() => formatRemaining(endsAt));
   const [sharing, setSharing] = useState(false);
+  const [shareHidden, setShareHidden] = useState(false);
+  const [monitorTrack, setMonitorTrack] = useState<MediaStreamTrack | null>(null);
   const [chat, setChat] = useState(messages);
   const [draft, setDraft] = useState("");
   const [chatNote, setChatNote] = useState("");
   const [linkCopied, setLinkCopied] = useState(false);
-  const [recordState, setRecordState] = useState(recordingStatus);
-  const [recordNote, setRecordNote] = useState("");
-  const socketRef = useRef<WebSocket | null>(null);
+  const [peopleNote, setPeopleNote] = useState("");
+  const [permit, setPermit] = useState<{ title: string; body: string } | null>(null);
+  const [endingNote, setEndingNote] = useState(false);
+  const permitWait = useRef<((allowed: boolean) => void) | null>(null);
+  const mediaChoice = useRef<boolean | null>(null);
+  const endingShown = useRef(false);
   const chatList = useRef<HTMLUListElement>(null);
   const dropRoom = useRef(false);
+  const camLock = useRef(false);
 
   useEffect(() => {
-    const tick = () => setTimeLeft(formatRemaining(endsAt));
+    const tick = () => {
+      const left = Date.parse(endsAt) - Date.now();
+      setTimeLeft(formatRemaining(endsAt));
+      if (left <= 0) {
+        setEndingNote(false);
+        return;
+      }
+      if (!endingShown.current && left <= 3 * 60 * 1000) {
+        endingShown.current = true;
+        setEndingNote(true);
+      }
+    };
     tick();
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
   }, [endsAt]);
 
+  const newestChatId = chat[chat.length - 1]?.id ?? "";
   useEffect(() => {
     const list = chatList.current;
     if (!list) return;
-    list.scrollTop = list.scrollHeight;
-  }, [chat.length]);
+    list.scrollTop = 0;
+  }, [newestChatId]);
 
-  function releaseRoom(room: Room | null) {
-    if (!room) return;
-    if (room.state === ConnectionState.Connected || room.state === ConnectionState.Reconnecting || room.state === ConnectionState.SignalReconnecting) {
-      room.disconnect();
-    }
-  }
+function releaseRoom(room: Room | null) {
+  if (!room || room.state === ConnectionState.Disconnected) return Promise.resolve();
+  return room.disconnect().then(() => undefined).catch(() => undefined);
+}
 
   useEffect(() => {
     const end = Date.parse(endsAt);
@@ -115,115 +133,191 @@ export function LiveRoom({
   }, [endsAt, exitTo, router]);
 
   useEffect(() => {
-    if (!socketToken || !socketUrl) return;
-    const socket = new WebSocket(`${socketUrl}?token=${encodeURIComponent(socketToken)}`);
-    socketRef.current = socket;
-    socket.onmessage = (event) => {
-      const data = JSON.parse(String(event.data)) as
-        | { type: "history"; messages: RoomMessage[] }
-        | ({ type: "chat" } & RoomMessage)
-        | ({ type: "file" } & RoomFile & { userName: string })
-        | { type: "error"; body: string }
-        | { type: "notice"; body: string };
-      if (data.type === "history") setChat(data.messages);
-      if (data.type === "chat") {
-        setChat((current) => (current.some((item) => item.id === data.id) ? current : [...current, data]));
-      }
-      if (data.type === "error") setChatNote(data.body);
-      if (data.type === "notice") {
-        dropRoom.current = true;
-        releaseRoom(roomRef.current);
-        router.push(exitTo);
-      }
+    if (!socketToken) return;
+    let stop = false;
+    async function pull() {
+      const response = await fetch(`/api/rooms/${code}/chat`);
+      if (!response.ok || stop) return;
+      const data = (await response.json()) as { messages?: RoomMessage[] };
+      if (stop || !data.messages) return;
+      setChat(data.messages);
+    }
+    void pull();
+    const timer = window.setInterval(() => void pull(), 2000);
+    return () => {
+      stop = true;
+      window.clearInterval(timer);
     };
-    return () => socket.close();
-  }, [exitTo, socketToken, socketUrl, router]);
+  }, [code, socketToken]);
 
   useEffect(() => {
     if (!livekitUrl || !livekitToken) return;
-    const room = new Room({
-      adaptiveStream: { pixelDensity: "screen" },
-      dynacast: true,
-      videoCaptureDefaults: { resolution: CAMERA.resolution },
-      publishDefaults: {
-        simulcast: true,
-        videoEncoding: CAMERA.encoding,
-        videoSimulcastLayers: [VideoPresets.h720, VideoPresets.h360],
-        degradationPreference: "maintain-resolution",
-        screenShareEncoding: { maxBitrate: 5_000_000, maxFramerate: 30 },
-      },
-    });
-    roomRef.current = room;
     dropRoom.current = false;
     let cancelled = false;
+    let shortSignal = false;
     const abandoned = () => cancelled || dropRoom.current;
-    const refresh = () => setTiles(readTiles(room));
+    const meetingOpen = () => Date.now() < Date.parse(endsAt);
     const unlockAudio = () => {
+      const room = roomRef.current;
+      if (!room) return;
       void room.startAudio().then(() => {
         window.removeEventListener("pointerdown", unlockAudio);
       }).catch(() => undefined);
     };
     window.addEventListener("pointerdown", unlockAudio);
-    room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
-      if (track.kind === Track.Kind.Video && "setVideoQuality" in publication) {
-        publication.setVideoQuality(VideoQuality.HIGH);
-      }
-      if (track.kind === Track.Kind.Audio && participant.identity !== room.localParticipant.identity) {
-        const element = track.attach();
-        element.autoplay = true;
-        element.dataset.nikoAudio = participant.identity;
-        document.body.appendChild(element);
-      }
-      refresh();
-    });
-    room.on(RoomEvent.TrackUnsubscribed, (track) => {
-      if (track.kind === Track.Kind.Audio) track.detach().forEach((element) => element.remove());
-      refresh();
-    });
-    room.on(RoomEvent.TrackMuted, refresh);
-    room.on(RoomEvent.TrackUnmuted, refresh);
-    room.on(RoomEvent.LocalTrackPublished, refresh);
-    room.on(RoomEvent.LocalTrackUnpublished, refresh);
-    room.on(RoomEvent.ActiveSpeakersChanged, refresh);
-    room.on(RoomEvent.ParticipantConnected, refresh);
-    room.on(RoomEvent.ParticipantDisconnected, refresh);
-    room.on(RoomEvent.ParticipantNameChanged, refresh);
-    room.on(RoomEvent.Disconnected, () => {
-      if (Date.now() >= Date.parse(endsAt)) router.push(exitTo);
-    });
-    void room
-      .connect(livekitUrl, livekitToken)
-      .then(async () => {
-        if (abandoned()) {
-          releaseRoom(room);
-          return;
+
+    const watch = (room: Room) => {
+      const refresh = () => {
+        if (roomRef.current === room) setTiles(readTiles(room));
+      };
+      room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
+        if (track.kind === Track.Kind.Video && "setVideoQuality" in publication) {
+          publication.setVideoQuality(VideoQuality.HIGH);
         }
-        if (displayName) await room.localParticipant.setName(displayName).catch(() => undefined);
-        if (startMic) await room.localParticipant.setMicrophoneEnabled(true);
-      })
-      .then(() => {
-        if (abandoned()) return;
-        unlockAudio();
-      })
-      .then(() => {
-        if (abandoned()) return;
-        if (startVideo) return room.localParticipant.setCameraEnabled(true, { resolution: CAMERA.resolution });
-      })
-      .then(() => {
-        if (abandoned()) return;
-        setStatus("");
+        if (track.kind === Track.Kind.Audio && participant.identity !== room.localParticipant.identity) {
+          const element = track.attach();
+          element.autoplay = true;
+          element.dataset.nikoAudio = participant.identity;
+          document.body.appendChild(element);
+        }
         refresh();
-      })
-      .catch((error: unknown) => {
-        if (abandoned()) return;
-        setStatus(error instanceof Error ? error.message : "The video room did not connect.");
       });
+      room.on(RoomEvent.TrackUnsubscribed, (track) => {
+        if (track.kind === Track.Kind.Audio) track.detach().forEach((element) => element.remove());
+        refresh();
+      });
+      room.on(RoomEvent.TrackMuted, (publication, participant) => {
+        if (participant.identity === room.localParticipant.identity && publication.source === Track.Source.Microphone) setMic(false);
+        refresh();
+      });
+      room.on(RoomEvent.TrackUnmuted, (publication, participant) => {
+        if (participant.identity === room.localParticipant.identity && publication.source === Track.Source.Microphone) setMic(true);
+        refresh();
+      });
+      const syncLocal = (publication?: { source?: Track.Source }) => {
+        if (roomRef.current !== room) return;
+        setCam(room.localParticipant.isCameraEnabled);
+        const sharingNow = room.localParticipant.isScreenShareEnabled;
+        setSharing(sharingNow);
+        if (!sharingNow || publication?.source === Track.Source.ScreenShare && sharingNow) setShareHidden(false);
+        const media = room.localParticipant.getTrackPublication(Track.Source.ScreenShare)?.track?.mediaStreamTrack ?? null;
+        if (!sharingNow) setMonitorTrack(null);
+        else if (entireScreen(media)) setMonitorTrack((current) => (current && current.readyState === "live" ? current : media));
+        refresh();
+      };
+      room.on(RoomEvent.LocalTrackPublished, syncLocal);
+      room.on(RoomEvent.LocalTrackUnpublished, syncLocal);
+      room.on(RoomEvent.ActiveSpeakersChanged, refresh);
+      room.on(RoomEvent.ParticipantConnected, refresh);
+      room.on(RoomEvent.ParticipantDisconnected, refresh);
+      room.on(RoomEvent.ParticipantNameChanged, refresh);
+    };
+
+    async function openSignal() {
+      let previous: Room | null = null;
+      while (!abandoned() && meetingOpen()) {
+        if (previous) {
+          await releaseRoom(previous);
+          if (abandoned() || !meetingOpen()) return;
+          await new Promise((resolve) => window.setTimeout(resolve, 2000));
+          if (abandoned() || !meetingOpen()) return;
+        }
+        const room = new Room({
+          adaptiveStream: { pixelDensity: "screen" },
+          dynacast: true,
+          disconnectOnPageLeave: false,
+          singlePeerConnection: !shortSignal,
+          videoCaptureDefaults: { resolution: CAMERA.resolution },
+          publishDefaults: {
+            simulcast: true,
+            videoEncoding: CAMERA.encoding,
+            videoSimulcastLayers: [VideoPresets.h720, VideoPresets.h360],
+            degradationPreference: "maintain-resolution",
+            screenShareEncoding: { maxBitrate: 5_000_000, maxFramerate: 30 },
+          },
+        });
+        previous = room;
+        roomRef.current = room;
+        watch(room);
+        room.on(RoomEvent.Reconnected, () => {
+          if (roomRef.current !== room) return;
+          setStatus("");
+          setTiles(readTiles(room));
+        });
+        try {
+          await room.prepareConnection(livekitUrl, livekitToken);
+          if (abandoned() || roomRef.current !== room) return;
+          await room.connect(livekitUrl, livekitToken, { websocketTimeout: 20_000 });
+          if (abandoned() || roomRef.current !== room) {
+            await releaseRoom(room);
+            return;
+          }
+          const leave = (room as unknown as { onPageLeave?: EventListener }).onPageLeave;
+          if (leave) window.removeEventListener("freeze", leave);
+          setStatus("");
+          setTiles(readTiles(room));
+          if (displayName) void room.localParticipant.setName(displayName).catch(() => undefined);
+          unlockAudio();
+          const closed = new Promise<void>((resolve) => {
+            const finish = (reason?: DisconnectReason) => {
+              room.off(RoomEvent.Disconnected, finish);
+              if (reason === DisconnectReason.PARTICIPANT_REMOVED && !abandoned()) {
+                dropRoom.current = true;
+                router.push(exitTo);
+              }
+              resolve();
+            };
+            room.on(RoomEvent.Disconnected, finish);
+            if (abandoned() || room.state === ConnectionState.Disconnected) finish();
+          });
+          const wantsMic = startMic;
+          const wantsCam = startVideo;
+          if (wantsMic || wantsCam) {
+            const parts = [wantsMic ? "microphone" : "", wantsCam ? "camera" : ""].filter(Boolean).join(" and ");
+            let allowed = mediaChoice.current;
+            if (allowed === null) {
+              allowed = await new Promise<boolean>((resolve) => {
+                permitWait.current = resolve;
+                setPermit({
+                  title: `Use your ${parts}?`,
+                  body: "Only for this meeting.",
+                });
+              });
+              mediaChoice.current = allowed;
+            }
+            if (!abandoned() && roomRef.current === room) {
+              if (allowed && wantsMic) {
+                await room.localParticipant.setMicrophoneEnabled(true).then(() => setMic(true)).catch(() => setMic(false));
+              } else setMic(false);
+              if (allowed && wantsCam && roomRef.current === room) {
+                await room.localParticipant.setCameraEnabled(true, { resolution: CAMERA.resolution }).then(() => {
+                  if (roomRef.current !== room) return;
+                  setCam(room.localParticipant.isCameraEnabled);
+                  setTiles(readTiles(room));
+                }).catch(() => setCam(false));
+              } else setCam(false);
+            }
+          } else {
+            setMic(false);
+            setCam(false);
+          }
+          await closed;
+          if (abandoned() || !meetingOpen()) return;
+        } catch (error) {
+          if (roomRef.current === room) roomRef.current = null;
+          if (abandoned() || !meetingOpen()) return;
+          if (error instanceof Error && /websocket/i.test(error.message)) shortSignal = true;
+        }
+      }
+    }
+
+    void openSignal();
     return () => {
       cancelled = true;
       window.removeEventListener("pointerdown", unlockAudio);
       document.querySelectorAll("[data-niko-audio]").forEach((element) => element.remove());
-      releaseRoom(room);
-      if (roomRef.current === room) roomRef.current = null;
+      releaseRoom(roomRef.current);
+      roomRef.current = null;
     };
   }, [displayName, endsAt, exitTo, livekitToken, livekitUrl, startMic, startVideo]);
 
@@ -235,35 +329,69 @@ export function LiveRoom({
   const otherLive = others.find((tile) => tile.speaking && tile.camera) ?? others.find((tile) => tile.camera);
   const selfLive = shown.find((tile) => tile.local);
   const featured = otherLive ?? (others.length === 0 ? selfLive : undefined);
+  const localMonitor = Boolean(stageScreen?.local && monitorTrack);
   const stage = stageScreen
-    ? { track: stageScreen.screen, name: `${stageScreen.name} is sharing`, speaking: stageScreen.speaking }
+    ? stageScreen.local && shareHidden && !localMonitor
+      ? { track: null, name: "You are sharing", speaking: false, monitor: false }
+      : {
+          track: localMonitor ? monitorTrack : stageScreen.screen,
+          name: stageScreen.local ? "You are sharing" : `${stageScreen.name} is sharing`,
+          speaking: stageScreen.speaking,
+          monitor: localMonitor,
+        }
     : featured?.camera
-      ? { track: featured.camera, name: featured.name, speaking: featured.speaking }
+      ? { track: featured.camera, name: featured.name, speaking: featured.speaking, monitor: false }
       : null;
   const thumbs = shown.filter((tile) => tile.camera && tile.id !== (stageScreen?.id ?? featured?.id));
   const offName = others[0]?.name ?? (tiles.length === 0 ? status || "Connecting…" : localName);
-  const speakers = shown.filter((tile) => tile.speaking);
   const localSpeaking = shown.some((tile) => tile.local && tile.speaking);
+
+  function answerPermit(allowed: boolean) {
+    const wait = permitWait.current;
+    permitWait.current = null;
+    setPermit(null);
+    wait?.(allowed);
+  }
 
   async function toggleMic() {
     const room = roomRef.current;
     if (!room) return;
     const next = !room.localParticipant.isMicrophoneEnabled;
     await room.startAudio().catch(() => undefined);
-    await room.localParticipant.setMicrophoneEnabled(next);
-    setMic(next);
+    try {
+      await room.localParticipant.setMicrophoneEnabled(next);
+    } catch {
+      // The microphone stays as the meeting service left it.
+    }
+    if (roomRef.current === room) setMic(room.localParticipant.isMicrophoneEnabled);
   }
 
   async function toggleCam() {
     const room = roomRef.current;
-    if (!room) return;
+    if (!room || camLock.current) return;
     const next = !room.localParticipant.isCameraEnabled;
+    camLock.current = true;
     setCam(next);
     try {
       await room.localParticipant.setCameraEnabled(next, { resolution: CAMERA.resolution });
     } catch {
-      setCam(room.localParticipant.isCameraEnabled);
+      // A denied camera leaves the picture off.
     }
+    camLock.current = false;
+    if (roomRef.current !== room) return;
+    setCam(room.localParticipant.isCameraEnabled);
+    setTiles(readTiles(room));
+  }
+
+  async function moderate(identity: string, action: "mute" | "unmute" | "kick") {
+    setPeopleNote("");
+    const response = await fetch(`/api/rooms/${code}/moderate`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action, identity }),
+    });
+    const data = (await response.json()) as { error?: string };
+    if (!response.ok) setPeopleNote(data.error ?? "That did not go through.");
   }
 
   async function toggleShare() {
@@ -275,33 +403,29 @@ export function LiveRoom({
       contentHint: "detail",
     });
     setSharing(next);
+    if (!next) setShareHidden(false);
   }
 
-  function sendChat() {
+  async function sendChat() {
     const body = draft.trim();
-    if (!body || !socketRef.current || socketRef.current.readyState !== WebSocket.OPEN) {
-      setChatNote(socketToken ? "Chat is still connecting." : "Add REDIS_URL, then restart the app.");
+    if (!body) return;
+    if (!socketToken) {
+      setChatNote("Sign in to send a message in this room.");
       return;
     }
-    socketRef.current.send(JSON.stringify({ type: "chat", body }));
     setDraft("");
     setChatNote("");
-  }
-
-  async function toggleRecord() {
-    const action = recordState === "recording" ? "stop" : "start";
-    const response = await fetch(`/api/rooms/${code}/recording`, {
+    const response = await fetch(`/api/rooms/${code}/chat`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action }),
+      body: JSON.stringify({ body }),
     });
-    const data = (await response.json()) as { error?: string };
+    const data = (await response.json()) as RoomMessage & { error?: string };
     if (!response.ok) {
-      setRecordNote(data.error ?? "The recording did not change.");
+      setChatNote(data.error ?? "That message did not send.");
       return;
     }
-    setRecordNote("");
-    setRecordState(action === "start" ? "recording" : "finishing");
+    setChat((current) => (current.some((item) => item.id === data.id) ? current : [...current, data]));
   }
 
   async function leave() {
@@ -311,47 +435,66 @@ export function LiveRoom({
     router.push(exitTo);
   }
 
+  useEffect(() => {
+    if (!monitorTrack) return;
+    const onEnded = () => {
+      setMonitorTrack(null);
+      setSharing(false);
+      const room = roomRef.current;
+      if (room?.localParticipant.isScreenShareEnabled) void room.localParticipant.setScreenShareEnabled(false);
+    };
+    monitorTrack.addEventListener("ended", onEnded);
+    return () => {
+      monitorTrack.removeEventListener("ended", onEnded);
+      if (monitorTrack.readyState !== "ended") monitorTrack.stop();
+    };
+  }, [monitorTrack]);
+
+  function publishMonitor(clean: MediaStreamTrack) {
+    void (async () => {
+      for (let attempt = 0; attempt < 10 && clean.readyState === "live"; attempt += 1) {
+        const publication = roomRef.current?.localParticipant.getTrackPublication(Track.Source.ScreenShare);
+        const local = publication?.track;
+        if (local && "replaceTrack" in local && typeof local.replaceTrack === "function") {
+          try {
+            await local.replaceTrack(clean, true);
+            return;
+          } catch {
+            // The screen share is still opening.
+          }
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 250));
+      }
+    })();
+  }
+
   const shareLabel = screenTaken && !sharing ? "Taken" : sharing ? "Stop" : "Share";
-  const recordLabel = recordState === "recording" ? "Stop" : recordState === "finishing" ? "Saving" : recordState === "ready" ? "Saved" : "Record";
+  const roster = [...shown].sort((a, b) => Number(b.id === hostId) - Number(a.id === hostId) || a.name.localeCompare(b.name));
 
   return (
-    <div className="fixed inset-0 z-10 flex flex-col overflow-hidden bg-[#141027] font-[family-name:var(--font-jakarta)] text-white lg:flex-row">
-      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="shrink-0 px-3 py-2 sm:px-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <h1 className="truncate text-[16px] font-extrabold sm:text-[18px]">{title}</h1>
+    <div className="fixed inset-0 z-10 grid grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden bg-[#07060c] px-3 pt-3 pb-3 font-[family-name:var(--font-jakarta)] text-white md:grid-cols-[minmax(0,1fr)_240px] md:grid-rows-[auto_minmax(0,1fr)]">
+      <header className="flex items-center justify-between gap-3 md:col-start-1 md:row-start-1">
+        <h1 className="min-w-0 truncate text-[15px] font-semibold tracking-tight sm:text-[16px]">{title}</h1>
+        <p className="shrink-0 text-[15px] font-semibold tabular-nums tracking-tight text-white/90" aria-label="Time left">{timeLeft}</p>
+      </header>
+      <section className="relative min-h-0 overflow-hidden rounded-[18px] border border-white/20 bg-[radial-gradient(120%_90%_at_0%_0%,#8f7cff_0%,#5b45e0_42%,#1a1430_100%)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),inset_0_0_0_1px_rgba(0,0,0,0.45),0_18px_40px_rgba(0,0,0,0.35)] md:col-start-1 md:row-start-2">
+          {stage?.monitor && stage.track ? <EntireScreenStage track={stage.track} onClean={publishMonitor} /> : stage?.track ? <VideoTile track={stage.track} contain={Boolean(stageScreen)} /> : stage ? (
+            <div className="grid h-full place-items-center px-6 text-center">
+              <p className="text-[15px] font-semibold text-white/90">Your screen is hidden here</p>
             </div>
-            <p className="shrink-0 text-right">
-              <span className="block text-[11px] font-bold text-white/60">40 min</span>
-              <span className="block text-[22px] font-extrabold tabular-nums leading-none">{timeLeft}</span>
-            </p>
-          </div>
-        </header>
-        <div className="relative mx-2 mb-2 min-h-0 flex-1 overflow-hidden rounded-[24px] bg-[#6d4dff] sm:mx-3 sm:mb-3 sm:rounded-[28px]">
-          {stage?.track ? <VideoTile track={stage.track} /> : <CameraOff name={offName} waiting={tiles.length === 0} speaking={!stage && (others[0]?.speaking ?? localSpeaking)} />}
-          {speakers.length > 0 ? (
-            <div className="absolute top-3 right-3 z-10 flex max-h-[30%] flex-col items-end gap-1 overflow-hidden">
-              {speakers.map((person) => (
-                <span key={person.id} className="inline-flex items-center gap-2 rounded-full bg-black/55 px-2.5 py-1 text-[12px] font-bold">
-                  <VoiceBars />
-                  <span className="max-w-[9rem] truncate">{person.name}</span>
-                </span>
-              ))}
-            </div>
-          ) : null}
+          ) : <CameraOff name={offName} waiting={tiles.length === 0} speaking={others[0]?.speaking ?? localSpeaking} />}
           {stage ? (
-            <p className="absolute top-3 left-3 z-10 inline-flex items-center gap-2 rounded-full bg-black/50 px-3 py-1 text-[12px] font-bold">
+            <p className="absolute top-3 left-3 z-10 inline-flex max-w-[70%] items-center gap-2 rounded-full bg-black/40 px-2.5 py-1 text-[12px] font-semibold backdrop-blur-md">
               {stage.speaking ? <VoiceBars /> : null}
-              {stage.name}
+              <span className="truncate">{stage.name}</span>
             </p>
           ) : null}
           {thumbs.length > 0 ? (
-            <div className="absolute bottom-[4.75rem] left-3 z-10 flex max-w-[70%] gap-2 overflow-x-auto">
+            <div className="absolute bottom-[5.4rem] left-3 z-10 flex max-w-[70%] gap-2 overflow-x-auto">
               {thumbs.map((tile) => (
-                <div key={tile.id} className={`relative h-16 w-28 shrink-0 overflow-hidden rounded-2xl bg-[#1d1733] shadow-lg sm:h-[4.5rem] sm:w-32 ${tile.speaking ? "ring-2 ring-[#3dcb8a]" : ""}`}>
+                <div key={tile.id} className={`relative h-16 w-24 shrink-0 overflow-hidden rounded-xl bg-[#1d1733] shadow-lg sm:h-[4.5rem] sm:w-32 ${tile.speaking ? "ring-2 ring-[#3dcb8a]" : ""}`}>
                   {tile.camera ? <VideoTile track={tile.camera} muted={tile.local} /> : null}
-                  <p className="absolute bottom-1 left-1.5 inline-flex items-center gap-1 text-[10px] font-bold">
+                  <p className="absolute bottom-1 left-1.5 inline-flex items-center gap-1 text-[10px] font-semibold">
                     {tile.speaking ? <VoiceBars /> : null}
                     <span className="max-w-[4.5rem] truncate">{tile.name}</span>
                   </p>
@@ -360,73 +503,124 @@ export function LiveRoom({
             </div>
           ) : null}
           <div className="absolute inset-x-0 bottom-3 z-20 flex justify-center px-3">
-            <div className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/10 bg-[#141027]/75 px-2 py-2 shadow-[0_12px_40px_rgba(0,0,0,0.35)] backdrop-blur-md">
-              <RoomButton onClick={() => void toggleMic()} label={mic ? "Mute" : "Unmute"} tone={mic ? "bg-white/15" : "bg-[#ff4d6d]"}>{mic ? <MicIcon /> : <MicOffIcon />}</RoomButton>
-              <RoomButton onClick={() => void toggleCam()} label={cam ? "Camera" : "Cam on"} tone={cam ? "bg-white/15" : "bg-[#ff4d6d]"}>{cam ? <CameraIcon /> : <CameraOffIcon />}</RoomButton>
-              <RoomButton disabled={screenTaken && !sharing} onClick={() => void toggleShare()} label={shareLabel} tone={sharing ? "bg-[#6d4dff]" : "bg-white/15"}><ShareIcon /></RoomButton>
+            <div className="flex items-end gap-1 rounded-[22px] border border-white/10 bg-[#120f1c]/75 px-2 py-2 shadow-[0_12px_32px_rgba(0,0,0,0.35)] backdrop-blur-md">
+              <RoomButton onClick={() => void toggleMic()} label={mic ? "Mute" : "Unmute"} tone={mic ? "live" : "off"}>{mic ? <MicIcon /> : <MicOffIcon />}</RoomButton>
+              <RoomButton onClick={() => void toggleCam()} label="Camera" tone={cam ? "live" : "off"}>{cam ? <CameraIcon /> : <CameraOffIcon />}</RoomButton>
+              <RoomButton disabled={screenTaken && !sharing} onClick={() => void toggleShare()} label={shareLabel} tone={sharing ? "accent" : "live"}><ShareIcon /></RoomButton>
               {isHost ? (
-                <>
-                  <RoomButton disabled={recordState === "finishing" || recordState === "ready"} onClick={() => void toggleRecord()} label={recordLabel} tone="bg-[#ff4d6d]"><RecordIcon /></RoomButton>
-                  <RoomButton
-                    onClick={() => {
-                      void navigator.clipboard.writeText(`${window.location.origin}/room/${code}`).then(() => {
-                        setLinkCopied(true);
-                        window.setTimeout(() => setLinkCopied(false), 1600);
-                      });
-                    }}
-                    label={linkCopied ? "Copied" : "Link"}
-                    tone={linkCopied ? "bg-[#3dcb8a]" : "bg-white/15"}
-                  >
-                    {linkCopied ? <CheckIcon /> : <LinkIcon />}
-                  </RoomButton>
-                </>
+                <RoomButton
+                  onClick={() => {
+                    void navigator.clipboard.writeText(`${window.location.origin}/room/${code}`).then(() => {
+                      setLinkCopied(true);
+                      window.setTimeout(() => setLinkCopied(false), 1600);
+                    });
+                  }}
+                  label={linkCopied ? "Copied" : "Invite"}
+                  tone={linkCopied ? "good" : "live"}
+                >
+                  {linkCopied ? <CheckIcon /> : <LinkIcon />}
+                </RoomButton>
               ) : null}
-              <RoomButton onClick={() => void leave()} label="Leave" tone="bg-white/15"><LeaveIcon /></RoomButton>
+              <span className="mx-1 mb-5 hidden h-6 w-px bg-white/15 sm:block" aria-hidden="true" />
+              <RoomButton onClick={() => void leave()} label="Leave" tone="leave"><LeaveIcon /></RoomButton>
             </div>
           </div>
-          {isHost && recordNote ? <p className="absolute inset-x-0 bottom-[4.6rem] z-20 px-4 text-center text-[12px] text-[#ffb4c2]">{recordNote}</p> : null}
-        </div>
+          {permit ? (
+            <div className="absolute inset-0 z-30 grid place-items-center bg-[#07060c]/50 px-6">
+              <div className="w-full max-w-[22rem] rounded-[24px] bg-white px-6 py-5 text-center text-[#1c1733] shadow-[0_16px_40px_rgba(0,0,0,0.28)]">
+                <p className="text-[12px] font-semibold tracking-[0.16em] text-[#6d4dff] uppercase">Niko</p>
+                <h2 className="mt-2 text-[18px] font-semibold leading-snug">{permit.title}</h2>
+                <p className="mt-2 text-[13px] leading-5 text-[#6f6a86]">{permit.body}</p>
+                <div className="mt-4 flex gap-2">
+                  <button type="button" onClick={() => answerPermit(false)} className="h-10 flex-1 rounded-full bg-[#f3f0fa] text-[13px] font-semibold">Not now</button>
+                  <button type="button" onClick={() => answerPermit(true)} className="h-10 flex-1 rounded-full bg-[#6d4dff] text-[13px] font-semibold text-white">Allow</button>
+                </div>
+              </div>
+            </div>
+          ) : null}
       </section>
-      {visitor ? null : <aside className="flex h-[16%] min-h-[7.5rem] w-full shrink-0 flex-col border-t border-white/10 bg-[#161226] lg:h-full lg:w-[200px] lg:border-t-0 lg:border-l xl:w-[220px]">
-        <div className="flex min-h-0 flex-1 flex-col px-2.5 pt-2.5 pb-2">
-          <div className="flex shrink-0 items-center justify-between">
-            <h2 className="text-[13px] font-extrabold tracking-tight">Chat</h2>
-            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-bold text-white/70">{chat.length}</span>
+      <aside className="flex h-[min(18rem,44%)] w-full flex-col overflow-hidden rounded-[18px] border border-white/20 bg-[#100e18] shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_18px_40px_rgba(0,0,0,0.28)] md:col-start-2 md:row-start-2 md:h-auto">
+        <section className="flex min-h-0 flex-1 flex-col px-3 pt-3">
+          <div className="flex shrink-0 items-baseline justify-between">
+            <h2 className="text-[16px] font-semibold tracking-tight text-white">Contributors</h2>
+            <span className="text-[11px] font-semibold tabular-nums text-white/40">{roster.length}</span>
           </div>
-          <ul ref={chatList} className="mt-2 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-y-contain pe-1 [scrollbar-color:#9b8cff_transparent] [scrollbar-gutter:stable] [scrollbar-width:thin]">
-            {chat.length === 0 ? (
-              <li className="flex flex-1 items-center justify-center px-4 text-center">
-                <p className="text-[12.5px] leading-5 text-white/45">Messages in this room show up here.</p>
-              </li>
-            ) : null}
-            {chat.map((message) => {
+          <ul className="mt-2 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pe-0.5 [scrollbar-color:#3a3458_transparent] [scrollbar-width:thin]">
+            {roster.length === 0 ? <li className="px-1 py-6 text-center text-[11px] text-white/35">Waiting for contributors</li> : null}
+            {roster.map((person) => {
+              const host = person.id === hostId;
+              return (
+                <li key={person.id} className="rounded-xl px-1.5 py-1.5">
+                  <div className="flex items-center gap-2">
+                    <span className="relative grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#2a2444] text-[10px] font-semibold text-[#d9d2ff]">
+                      {initials(person.name)}
+                      {person.speaking ? <span className="absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full bg-[#3dcb8a] ring-2 ring-[#100e18]" /> : null}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[12px] font-semibold leading-4">{person.name}</p>
+                      {host ? <p className="text-[10px] font-medium text-[#b7a8ff]">Host</p> : null}
+                    </div>
+                    <span className={person.micOn ? "text-white/75" : "text-white/25"} title={person.micOn ? "Microphone on" : "Microphone off"}>
+                      {person.micOn ? <MicIcon small /> : <MicOffIcon small />}
+                    </span>
+                  </div>
+                  {isHost && !person.local ? (
+                    <div className="mt-1.5 flex justify-end gap-1">
+                      <button type="button" onClick={() => void moderate(person.id, person.micOn ? "mute" : "unmute")} title={person.micOn ? "Mute" : "Unmute"} className="grid h-6 w-6 place-items-center rounded-lg bg-white/[0.06] text-white/80 hover:bg-white/10">
+                        {person.micOn ? <MicOffIcon small /> : <MicIcon small />}
+                      </button>
+                      <button type="button" onClick={() => void moderate(person.id, "kick")} title="Remove from the meeting" className="grid h-6 w-6 place-items-center rounded-lg bg-[#ff4d6d]/15 text-[#ffb4c2] hover:bg-[#ff4d6d]/25">
+                        <KickIcon />
+                      </button>
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+          {peopleNote ? <p className="mt-1 shrink-0 px-1 text-[11px] font-medium text-[#ffb4c2]">{peopleNote}</p> : null}
+        </section>
+        <section className="m-2.5 shrink-0 overflow-hidden rounded-2xl border border-[#c4b6ff]/25 bg-[linear-gradient(165deg,rgba(109,77,255,0.28),rgba(18,14,32,0.92)_42%)] p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_10px_24px_rgba(0,0,0,0.28)]">
+          <div className="flex items-center justify-between px-0.5">
+            <h2 className="text-[12px] font-semibold tracking-tight">Chat</h2>
+            <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white/70">{chat.length}</span>
+          </div>
+          <ul ref={chatList} className="mt-2 flex h-28 flex-col gap-1 overflow-y-auto overscroll-contain pe-3 [scrollbar-color:#9b8cff_transparent] [scrollbar-gutter:stable] [scrollbar-width:thin]">
+            {chat.length === 0 ? <li className="px-1 py-3 text-center text-[11px] text-white/40">Say hello to the room</li> : null}
+            {[...chat].reverse().map((message) => {
               const mine = message.userId === selfId;
               return (
-                <li key={message.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-                  <div className={`max-w-[88%] px-3 py-2 text-[13px] ${mine ? "rounded-2xl rounded-br-md bg-[#6d4dff]" : "rounded-2xl rounded-bl-md bg-white/[0.08]"}`}>
-                    <div className="flex items-baseline justify-between gap-3">
-                      <p className="truncate text-[11px] font-bold text-white/70">{mine ? "You" : message.name}</p>
-                      <time className="shrink-0 text-[10px] font-semibold text-white/45">{formatChatTime(message.at)}</time>
-                    </div>
-                    <p className="mt-0.5 break-words leading-5">{message.body}</p>
+                <li key={message.id} className={`flex shrink-0 ${mine ? "justify-end" : "justify-start"}`}>
+                  <div className={`max-w-[94%] px-2 py-1 text-[11px] leading-4 shadow-[0_4px_10px_rgba(0,0,0,0.18)] ${mine ? "rounded-2xl rounded-br-md bg-[#6d4dff]" : "rounded-2xl rounded-bl-md border border-white/10 bg-white/[0.08]"}`}>
+                    <p className="truncate text-[10px] font-medium text-white/60">{mine ? "You" : message.name}</p>
+                    <p className="break-words">{message.body}</p>
                   </div>
                 </li>
               );
             })}
           </ul>
-          {chatNote ? <p className="mt-2 shrink-0 text-[12px] font-semibold text-[#ffb4c2]">{chatNote}</p> : null}
+          {chatNote ? <p className="mt-1 px-1 text-[10px] font-medium text-[#ffb4c2]">{chatNote}</p> : null}
           <form
-            className="mt-2.5 flex shrink-0 items-center gap-1 rounded-2xl border border-white/10 bg-black/25 p-1 pl-3"
+            className="mt-2 flex items-center gap-1 rounded-full border border-white/15 bg-black/35 p-1 pl-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
             onSubmit={(event) => {
               event.preventDefault();
               sendChat();
             }}
           >
-            <input value={draft} maxLength={500} onChange={(event) => setDraft(event.target.value)} placeholder="Message the room" className="h-9 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-white/35" />
-            <button type="submit" disabled={!draft.trim()} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[#6d4dff] px-3 text-[12px] font-bold disabled:opacity-40"><SendIcon /> Send</button>
+            <input value={draft} maxLength={500} onChange={(event) => setDraft(event.target.value)} placeholder="Write a note" className="h-7 min-w-0 flex-1 border-0 bg-transparent text-[12px] shadow-none! ring-0 outline-none placeholder:text-white/35 selection:bg-white/15 selection:text-white focus:border-transparent! focus:shadow-none! focus:ring-0! focus:outline-none! focus-visible:border-transparent! focus-visible:shadow-none! focus-visible:ring-0! focus-visible:outline-none!" />
+            <button type="submit" disabled={!draft.trim()} aria-label="Send" className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#6d4dff] text-white shadow-[0_4px_12px_rgba(109,77,255,0.45)] disabled:opacity-35">
+              <SendIcon />
+            </button>
           </form>
-        </div>
-      </aside>}
+        </section>
+      </aside>
+      {endingNote && isHost ? (
+        <button type="button" className="fixed inset-0 z-40 grid cursor-default place-items-center bg-transparent" onClick={() => setEndingNote(false)} aria-label="Dismiss the ending notice">
+          <span className="pointer-events-none rounded-2xl border border-white/15 bg-[#16141f]/95 px-4 py-3 text-[14px] font-semibold shadow-[0_16px_40px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-md">
+            3 minutes left in ending
+          </span>
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -540,7 +734,7 @@ export function PastRoom({
 
 function LinkIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
       <path d="M10 13a5 5 0 0 0 7.07.07l2.12-2.12a5 5 0 0 0-7.07-7.07L10.5 5.5" strokeLinecap="round" />
       <path d="M14 11a5 5 0 0 0-7.07-.07L4.8 13.05a5 5 0 0 0 7.07 7.07L13.5 18.5" strokeLinecap="round" />
     </svg>
@@ -549,7 +743,7 @@ function LinkIcon() {
 
 function CheckIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
       <path d="M5 12.5 9.5 17 19 7" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
@@ -580,95 +774,109 @@ function VoiceBars({ large = false }: { large?: boolean }) {
   );
 }
 
+const controlTone = {
+  live: "bg-white/10 text-white",
+  off: "bg-[#ff4d6d] text-white shadow-[0_8px_18px_rgba(255,77,109,0.28)]",
+  accent: "bg-[#5b45e0] text-white",
+  good: "bg-[#1f9d62] text-white",
+  leave: "bg-[#ff4d6d]/15 text-[#ff8fa3]",
+} as const;
+
 function RoomButton({
   label,
   onClick,
   disabled,
-  tone = "bg-white/10",
+  tone,
   children,
 }: {
   label: string;
   onClick: () => void;
   disabled?: boolean;
-  tone?: string;
+  tone: keyof typeof controlTone;
   children: ReactNode;
 }) {
   return (
-    <button type="button" disabled={disabled} onClick={onClick} className={`inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-[12px] font-bold disabled:opacity-50 sm:text-[13px] ${tone}`}>
-      {children}
-      {label}
+    <button type="button" disabled={disabled} onClick={onClick} aria-label={label} className="flex w-14 flex-col items-center gap-1 disabled:opacity-40">
+      <span className={`grid h-10 w-10 place-items-center rounded-2xl transition ${controlTone[tone]}`}>{children}</span>
+      <span className="max-w-full truncate text-[10px] font-medium text-white/55">{label}</span>
     </button>
   );
 }
 
-function MicIcon() {
+function MicIcon({ small = false }: { small?: boolean }) {
   return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z" strokeLinecap="round" />
-      <path d="M19 11a7 7 0 0 1-14 0M12 18v3" strokeLinecap="round" />
+    <svg viewBox="0 0 24 24" className={small ? "h-3.5 w-3.5" : "h-[18px] w-[18px]"} fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M6.5 11a5.5 5.5 0 0 0 11 0M12 16.5V20" strokeLinecap="round" />
     </svg>
   );
 }
 
-function MicOffIcon() {
+function MicOffIcon({ small = false }: { small?: boolean }) {
   return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <path d="M9 9v3a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.3-1.9" strokeLinecap="round" />
-      <path d="M19 11a7 7 0 0 1-1.2 3.9M5 11a7 7 0 0 0 9.5 6.5M12 18v3M4 4l16 16" strokeLinecap="round" />
+    <svg viewBox="0 0 24 24" className={small ? "h-3.5 w-3.5" : "h-[18px] w-[18px]"} fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path d="M15 10.2V6a3 3 0 0 0-5.7-1.3M9 10v2a3 3 0 0 0 4.6 2.5" strokeLinecap="round" />
+      <path d="M6.5 11a5.5 5.5 0 0 0 8.2 4.8M12 16.5V20M5 5l14 14" strokeLinecap="round" />
     </svg>
   );
 }
 
 function CameraIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <rect x="2" y="7" width="13" height="10" rx="2" />
-      <path d="M15 10.5l7-3.5v10l-7-3.5z" strokeLinejoin="round" />
+    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <rect x="2.5" y="6.5" width="12.5" height="11" rx="2.5" />
+      <path d="M15 10.2 21 7.2v9.6l-6-3" strokeLinejoin="round" strokeLinecap="round" />
     </svg>
   );
 }
 
 function CameraOffIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <path d="M2 7h8.5M16 10.5l6-3.5v10l-4.2-2.1M9.5 17H4a2 2 0 0 1-2-2V9" strokeLinecap="round" />
-      <path d="M4 4l16 16" strokeLinecap="round" />
+    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path d="M3 8.2h6.2M15.2 10.4 21 7.4v9.2l-3.4-1.7M10 17.5H5a2.5 2.5 0 0 1-2.5-2.5V9" strokeLinecap="round" />
+      <path d="M4.5 4.5 19.5 19.5" strokeLinecap="round" />
     </svg>
   );
 }
 
 function ShareIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <rect x="3" y="4" width="18" height="12" rx="2" />
-      <path d="M8 20h8M12 16v4" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function RecordIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
-      <circle cx="12" cy="12" r="6" fill="currentColor" />
+    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <rect x="3.5" y="4.5" width="17" height="11" rx="2.2" />
+      <path d="M8 19.5h8M12 15.5v4" strokeLinecap="round" />
     </svg>
   );
 }
 
 function LeaveIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <path d="M7 4h6a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7" strokeLinecap="round" />
-      <path d="M10 12h10M16 8l4 4-4 4" strokeLinecap="round" strokeLinejoin="round" />
+    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path d="M9 6.5V5.2A1.2 1.2 0 0 1 10.2 4h7.6A1.2 1.2 0 0 1 19 5.2v13.6a1.2 1.2 0 0 1-1.2 1.2h-7.6A1.2 1.2 0 0 1 9 18.8v-1.3" strokeLinecap="round" />
+      <path d="M4.5 12h9.2M11 8.8 14.2 12 11 15.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function KickIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path d="M7 7l10 10M17 7 7 17" strokeLinecap="round" />
     </svg>
   );
 }
 
 function SendIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <path d="M4 12l16-8-6 16-2-6z" strokeLinejoin="round" />
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path d="M5 12 19 5l-5.2 14-2.2-5.6z" strokeLinejoin="round" />
     </svg>
   );
+}
+
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).slice(0, 2);
+  const letters = parts.map((part) => part[0]?.toUpperCase() ?? "").join("");
+  return letters || "?";
 }
 
 function formatRemaining(endsAt: string) {
@@ -685,7 +893,7 @@ function formatChatTime(value: string) {
   return date.toLocaleTimeString("en-GB", { timeZone: "Asia/Karachi", hour: "numeric", minute: "2-digit" });
 }
 
-function VideoTile({ track, muted = false }: { track: MediaStreamTrack; muted?: boolean }) {
+function VideoTile({ track, muted = false, contain = false }: { track: MediaStreamTrack; muted?: boolean; contain?: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const element = ref.current;
@@ -696,7 +904,60 @@ function VideoTile({ track, muted = false }: { track: MediaStreamTrack; muted?: 
       element.srcObject = null;
     };
   }, [track]);
-  return <video ref={ref} autoPlay playsInline muted={muted} className="h-full w-full object-cover" />;
+  return <video ref={ref} autoPlay playsInline muted={muted} className={`absolute inset-0 h-full w-full ${contain ? "object-fill" : "object-cover"}`} />;
+}
+
+function EntireScreenStage({ track, onClean }: { track: MediaStreamTrack; onClean: (track: MediaStreamTrack) => void }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const onCleanRef = useRef(onClean);
+  onCleanRef.current = onClean;
+  useEffect(() => {
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas) return;
+    let stop = false;
+    video.srcObject = new MediaStream([track]);
+    void video.play().catch(() => undefined);
+    const draw = () => {
+      const width = video.videoWidth;
+      const height = video.videoHeight;
+      if (!width || !height) return;
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+      const context = canvas.getContext("2d");
+      if (!context) return;
+      context.drawImage(video, 0, 0, width, height);
+      const hole = monitorHole(width, height, canvas);
+      if (!hole) return;
+      context.fillStyle = "#1a1430";
+      context.fillRect(hole.x, hole.y, hole.w, hole.h);
+    };
+    let frame = 0;
+    const watch = () => {
+      if (stop) return;
+      draw();
+      frame = window.requestAnimationFrame(watch);
+    };
+    frame = window.requestAnimationFrame(watch);
+    const clean = canvas.captureStream(30).getVideoTracks()[0];
+    if (clean) {
+      clean.contentHint = "detail";
+      onCleanRef.current(clean);
+    }
+    return () => {
+      stop = true;
+      window.cancelAnimationFrame(frame);
+      clean?.stop();
+      video.srcObject = null;
+    };
+  }, [track]);
+  return (
+    <>
+      <video ref={videoRef} autoPlay muted playsInline className="pointer-events-none absolute h-px w-px opacity-0" />
+      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full object-fill" />
+    </>
+  );
 }
 
 function PdfView({ url }: { url: string }) {
@@ -740,8 +1001,34 @@ function liveTrack(person: LocalParticipant | RemoteParticipant, source: Track.S
   const publication = person.getTrackPublication(source);
   if (!publication || publication.isMuted) return null;
   const track = publication.track?.mediaStreamTrack;
-  if (!track || track.readyState === "ended" || track.muted) return null;
+  if (!track || track.readyState === "ended") return null;
   return track;
+}
+
+function entireScreen(track: MediaStreamTrack | null) {
+  return track?.getSettings().displaySurface === "monitor";
+}
+
+function monitorHole(frameW: number, frameH: number, element: HTMLElement) {
+  const screenW = window.screen.width;
+  const screenH = window.screen.height;
+  if (!screenW || !screenH || !frameW || !frameH) return null;
+  const origin = window.screen as Screen & { availLeft?: number; availTop?: number };
+  const borderX = Math.max(0, (window.outerWidth - window.innerWidth) / 2);
+  const borderY = Math.max(0, window.outerHeight - window.innerHeight - borderX);
+  const rect = element.getBoundingClientRect();
+  const scaleX = frameW / screenW;
+  const scaleY = frameH / screenH;
+  const left = window.screenX - (origin.availLeft ?? 0) + borderX + rect.left;
+  const top = window.screenY - (origin.availTop ?? 0) + borderY + rect.top;
+  if (left > screenW || top > screenH || left + rect.width < 0 || top + rect.height < 0) return null;
+  const pad = 48;
+  const x = Math.max(0, Math.floor(left * scaleX) - pad);
+  const y = Math.max(0, Math.floor(top * scaleY) - pad);
+  const right = Math.min(frameW, Math.ceil((left + rect.width) * scaleX) + pad);
+  const bottom = Math.min(frameH, Math.ceil((top + rect.height) * scaleY) + pad);
+  if (right - x < 8 || bottom - y < 8) return null;
+  return { x, y, w: right - x, h: bottom - y };
 }
 
 function readTiles(room: Room): Tile[] {
@@ -751,7 +1038,9 @@ function readTiles(room: Room): Tile[] {
     name: person.name || "Guest",
     camera: liveTrack(person, Track.Source.Camera),
     screen: liveTrack(person, Track.Source.ScreenShare),
+    entire: entireScreen(liveTrack(person, Track.Source.ScreenShare)),
     speaking: person.isSpeaking,
+    micOn: Boolean(person.getTrackPublication(Track.Source.Microphone) && !person.getTrackPublication(Track.Source.Microphone)?.isMuted),
     local: person === room.localParticipant,
   }));
 }

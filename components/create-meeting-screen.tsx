@@ -1,69 +1,125 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useActionState } from "react";
 import { createHostMeeting, type RoomFormState } from "@/app/actions/rooms";
-import { AppShell } from "@/components/app-shell";
+import { useDashDark } from "@/components/app-shell";
+import { ToastWatch } from "@/components/toast-watch";
 import { parseDateKey, todayKey, zonedDate, zonedParts } from "@/lib/time";
 
 const FACES = ["/landing/call-1.jpg", "/landing/call-2.jpg", "/landing/call-3.jpg", "/landing/call-4.jpg"];
+const DRAFT_KEY = "niko-meeting-draft";
+const FILL = "Please fill this to proceeds.";
+const quiet =
+  "bg-transparent outline-none selection:bg-[#e4dcff] selection:text-[#1c1733] focus:border-transparent! focus:shadow-none! focus:ring-0! focus:outline-none! focus-visible:border-transparent! focus-visible:shadow-none! focus-visible:ring-0! focus-visible:outline-none!";
 
-export function CreateMeetingPage({ name, email, defaultDate }: { name: string; email: string; defaultDate: string }) {
-  return (
-    <AppShell name={name} email={email} current="create">
-      {(dark) => <CreateMeetingScreen defaultDate={defaultDate} dark={dark} />}
-    </AppShell>
-  );
-}
+type Gap = "" | "title" | "date" | "time";
 
-export function CreateMeetingScreen({ defaultDate, dark }: { defaultDate: string; dark: boolean }) {
-  const [title, setTitle] = useState("");
-  const [participants, setParticipants] = useState<string[]>([""]);
+export function CreateMeetingScreen({ defaultDate }: { defaultDate: string }) {
+  const dark = useDashDark();
+  const [seed] = useState(() => seedDraft(defaultDate));
+  const [title, setTitle] = useState(seed.title);
+  const [description, setDescription] = useState(seed.description);
+  const [participants, setParticipants] = useState<string[]>(seed.participants);
   const [guestNote, setGuestNote] = useState("");
-  const [videoOn, setVideoOn] = useState(true);
-  const [micOn, setMicOn] = useState(true);
-  const [locked, setLocked] = useState(false);
-  const [copyNote, setCopyNote] = useState("");
-  const [date, setDate] = useState(defaultDate);
-  const [startTime, setStartTime] = useState("10:00");
+  const [videoOn, setVideoOn] = useState(seed.videoOn);
+  const [micOn, setMicOn] = useState(seed.micOn);
+  const [date, setDate] = useState(seed.date);
+  const [startTime, setStartTime] = useState(seed.startTime);
   const [timeNote, setTimeNote] = useState("");
+  const [gap, setGap] = useState<Gap>("");
+  const titleRef = useRef<HTMLInputElement>(null);
+  const dateRef = useRef<HTMLInputElement>(null);
+  const timeRef = useRef<HTMLInputElement>(null);
   const today = todayKey();
-  const nowParts = zonedParts(new Date());
-  const minTime = `${String(nowParts.hour).padStart(2, "0")}:${String(nowParts.minute).padStart(2, "0")}`;
+  const earliest = date === today ? nextOpenTime(date) : undefined;
   const [state, formAction, pending] = useActionState(createHostMeeting, {} as RoomFormState);
   const card = dark ? "bg-[#221c3c]" : "bg-white";
   const line = dark ? "border-[#3a3260]" : "border-[#ece7f5]";
   const muted = dark ? "text-[#b7b0d4]" : "text-[#8b84a8]";
+
+  useEffect(() => {
+    if (startTime && isUpcoming(date, startTime)) return;
+    setStartTime(nextOpenTime(date));
+  }, [date, startTime]);
+
+  useEffect(() => {
+    writeDraft({ title, description, participants, date, startTime, videoOn, micOn });
+  }, [title, description, participants, date, startTime, videoOn, micOn]);
+
+  useEffect(() => {
+    if (!state.error) return;
+    writeDraft({ title, description, participants, date, startTime, videoOn, micOn });
+  }, [state.error, title, description, participants, date, startTime, videoOn, micOn]);
 
   function setParticipant(index: number, value: string) {
     setParticipants((current) => current.map((item, itemIndex) => (itemIndex === index ? value : item)));
     setGuestNote("");
   }
 
+  function pointAt(field: Gap) {
+    setGap(field);
+    const node = field === "title" ? titleRef.current : field === "date" ? dateRef.current : timeRef.current;
+    node?.scrollIntoView({ behavior: "smooth", block: "center" });
+    node?.focus();
+  }
+
   return (
     <main className="relative px-4 pb-10 sm:px-6">
       <div className="pointer-events-none absolute top-0 right-0 h-80 w-80 rounded-full bg-[#efe7ff] blur-3xl" aria-hidden="true" />
       <div className="pointer-events-none absolute top-40 right-24 h-56 w-56 rounded-full bg-[#f7e9ff] blur-3xl" aria-hidden="true" />
-      <div className="relative grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]">
-        <section>
+      <div className="grid items-stretch gap-x-6 gap-y-4 xl:grid-cols-2">
+        <div className="min-w-0">
           <div className="flex items-center gap-3">
-            <span className="grid h-12 w-12 place-items-center rounded-2xl bg-[#efe8ff] text-[#6d4dff]">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[#efe8ff] text-[#6d4dff] sm:h-12 sm:w-12">
               <VideoGlyph />
             </span>
-            <h1 className="text-[2rem] font-extrabold tracking-[-0.04em] text-[#5b46f0] sm:text-[2.35rem]">Create a Meeting</h1>
+            <h1 className="text-[1.7rem] font-extrabold tracking-[-0.04em] text-[#5b46f0] sm:text-[2.15rem]">Create a Meeting</h1>
           </div>
           <p className={`mt-2 flex items-center gap-2 text-[13.5px] ${muted}`}>
             <PlanGlyph />
             Plan your meeting, invite your team, and get started in seconds.
           </p>
+        </div>
+        <p className="mb-1 hidden items-end justify-end gap-3 font-[family-name:var(--font-fraunces)] text-[1.35rem] text-[#6d4dff] italic xl:flex">
+          <Arrow />
+          Connect. Collaborate. Achieve.
+        </p>
 
+        <div className="relative min-h-0 xl:h-full">
+          <div className={`flex flex-col overflow-hidden rounded-[28px] p-3 shadow-[0_18px_50px_rgba(90,70,160,0.08)] sm:p-4 xl:absolute xl:inset-0 ${card}`}>
           <form
             id="host"
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.shiftKey) return;
+              const target = event.target;
+              if (!(target instanceof HTMLElement) || !target.matches("[data-step]")) return;
+              event.preventDefault();
+              const fields = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-step]")];
+              const next = fields[fields.indexOf(target) + 1];
+              if (next) next.focus();
+              else event.currentTarget.querySelector<HTMLElement>("button[type=submit]")?.focus();
+            }}
             action={(formData) => {
-              if (!isUpcoming(date, startTime)) {
-                setTimeNote("Choose an upcoming time. Past times can't be scheduled.");
+              if (title.trim().length < 2) {
+                pointAt("title");
                 return;
               }
+              if (!date) {
+                pointAt("date");
+                return;
+              }
+              if (!startTime) {
+                pointAt("time");
+                return;
+              }
+              if (!isUpcoming(date, startTime)) {
+                setTimeNote("Choose an upcoming time. Past times can't be scheduled.");
+                timeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+                timeRef.current?.focus();
+                return;
+              }
+              setGap("");
               setTimeNote("");
               const emails = formData.getAll("guests").map(String).map((email) => email.trim().toLowerCase()).filter(Boolean);
               if (emails.some((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
@@ -78,79 +134,110 @@ export function CreateMeetingScreen({ defaultDate, dark }: { defaultDate: string
                 setGuestNote("A room holds 8 people, including you.");
                 return;
               }
+              localStorage.removeItem(DRAFT_KEY);
               formAction(formData);
             }}
-            className={`mt-5 rounded-[28px] p-5 shadow-[0_18px_50px_rgba(90,70,160,0.08)] sm:p-6 ${card}`}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain rounded-[20px] px-2 py-1 [scrollbar-color:#c4b6ff_transparent] [scrollbar-width:thin] sm:px-3"
           >
             <Section n={1} title="Meeting Details" />
             <div className="mt-4">
               <FieldLabel>
                 Meeting Name <span className="text-[#ff4d6d]">*</span>
               </FieldLabel>
-              <Field icon={<CalMini />} className={line}>
+              <Field icon={<CalMini />} className={gap === "title" ? "border-[#e23b5a]" : line}>
                 <input
+                  ref={titleRef}
+                  data-step
                   name="title"
-                  required
-                  minLength={2}
                   maxLength={80}
                   value={title}
-                  onChange={(event) => setTitle(event.target.value)}
+                  onChange={(event) => {
+                    setTitle(event.target.value);
+                    if (gap === "title") setGap("");
+                  }}
                   placeholder="e.g. Team Sync, Project Review..."
-                  className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-[#b7b0cc]"
+                  aria-invalid={gap === "title"}
+                  className={`min-w-0 flex-1 text-[13.5px] placeholder:text-[#b7b0cc] ${quiet}`}
                 />
               </Field>
+              {gap === "title" ? <p className="mt-1.5 text-[12.5px] font-semibold text-[#e23b5a]">{FILL}</p> : null}
             </div>
 
             <label className="mt-4 block">
               <span className="text-[13px] font-bold">Description (Optional)</span>
-              <span className={`mt-2 flex min-h-[88px] items-start gap-2 rounded-2xl border px-3 py-3 ${line}`}>
+              <span className={`mt-2 flex min-h-[88px] items-start gap-2 rounded-2xl border px-3 py-3 focus-within:border-[#c4b6ff] ${line}`}>
                 <DocMini />
                 <textarea
+                  data-step
                   rows={2}
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
                   placeholder="Add a short description..."
-                  className="min-h-[64px] w-full resize-none bg-transparent text-[13.5px] outline-none placeholder:text-[#b7b0cc]"
+                  className={`min-h-[64px] w-full resize-none text-[13.5px] placeholder:text-[#b7b0cc] ${quiet}`}
                 />
               </span>
             </label>
 
             <div className="mt-6">
               <Section n={2} title="Date & Time" />
-              <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                <Field icon={<CalMini />} className={line}>
-                  <input
-                    name="date"
-                    type="date"
-                    required
-                    min={today}
-                    value={date}
-                    onChange={(event) => {
-                      setDate(event.target.value);
-                      setTimeNote("");
-                    }}
-                    className="min-w-0 flex-1 bg-transparent text-[13px] font-semibold outline-none"
-                  />
-                </Field>
-                <Field icon={<ClockMini />} className={line}>
-                  <input
-                    name="startTime"
-                    type="time"
-                    required
-                    min={date === today ? minTime : undefined}
-                    value={startTime}
-                    onChange={(event) => {
-                      setStartTime(event.target.value);
-                      setTimeNote("");
-                    }}
-                    className="min-w-0 flex-1 bg-transparent text-[13px] font-semibold outline-none"
-                  />
-                </Field>
-                <Field icon={<GlobeMini />} className={line}>
-                  <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">Pakistan Time (PKT)</span>
-                </Field>
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="block min-w-0">
+                  <FieldLabel>
+                    Date <span className="text-[#ff4d6d]">*</span>
+                  </FieldLabel>
+                  <Field icon={<CalMini />} className={gap === "date" ? "border-[#e23b5a]" : line}>
+                    <input
+                      ref={dateRef}
+                      data-step
+                      name="date"
+                      type="date"
+                      min={today}
+                      value={date}
+                      onChange={(event) => {
+                        setDate(event.target.value);
+                        setTimeNote("");
+                        if (gap === "date") setGap("");
+                      }}
+                      aria-invalid={gap === "date"}
+                      className={`min-w-0 flex-1 text-[13px] font-semibold ${dark ? "[color-scheme:dark]" : ""} ${quiet}`}
+                    />
+                  </Field>
+                  {gap === "date" ? <p className="mt-1.5 text-[12.5px] font-semibold text-[#e23b5a]">{FILL}</p> : null}
+                </label>
+                <label className="block min-w-0">
+                  <FieldLabel>
+                    Time <span className="text-[#ff4d6d]">*</span>
+                  </FieldLabel>
+                  <Field icon={<ClockMini />} className={gap === "time" ? "border-[#e23b5a]" : line}>
+                    <input
+                      ref={timeRef}
+                      data-step
+                      name="startTime"
+                      type="time"
+                      step={60}
+                      min={earliest}
+                      value={startTime}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        if (gap === "time") setGap("");
+                        if (value && !isUpcoming(date, value)) {
+                          setTimeNote("Choose an upcoming time. Past times can't be scheduled.");
+                          setStartTime(nextOpenTime(date));
+                          return;
+                        }
+                        setTimeNote("");
+                        setStartTime(value);
+                      }}
+                      aria-invalid={gap === "time"}
+                      className={`min-w-0 flex-1 text-[13px] font-semibold ${dark ? "[color-scheme:dark]" : ""} ${quiet}`}
+                    />
+                  </Field>
+                  {gap === "time" ? <p className="mt-1.5 text-[12.5px] font-semibold text-[#e23b5a]">{FILL}</p> : null}
+                </label>
               </div>
               <div className="mt-3">
                 <span className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#6d4dff] px-3 text-[12.5px] font-bold text-white">
-                  <Check /> 40 min
+                  <Check /> 15 min
                 </span>
               </div>
               {timeNote ? <p className="mt-2 text-[12px] font-semibold text-[#c2415b]">{timeNote}</p> : null}
@@ -160,15 +247,16 @@ export function CreateMeetingScreen({ defaultDate, dark }: { defaultDate: string
               <Section n={3} title="Participants" />
               <div className="mt-4 space-y-2">
                 {participants.map((email, index) => (
-                  <div key={index} className={`flex h-12 items-center gap-2 rounded-2xl border px-3 ${line}`}>
+                  <div key={index} className={`flex h-12 items-center gap-2 rounded-2xl border px-3 focus-within:border-[#c4b6ff] ${line}`}>
                     <PeopleMini />
                     <input
+                      data-step
                       type="email"
                       name="guests"
                       value={email}
                       onChange={(event) => setParticipant(index, event.target.value)}
                       placeholder="Invite people by email"
-                      className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-[#b7b0cc]"
+                      className={`min-w-0 flex-1 text-[13.5px] placeholder:text-[#b7b0cc] ${quiet}`}
                     />
                     {index > 0 ? (
                       <button
@@ -199,42 +287,29 @@ export function CreateMeetingScreen({ defaultDate, dark }: { defaultDate: string
               <Section n={4} title="Meeting Settings" />
               <input type="hidden" name="startVideo" value={videoOn ? "1" : "0"} />
               <input type="hidden" name="startMic" value={micOn ? "1" : "0"} />
+              <p className={`mt-3 text-[12.5px] ${muted}`}>This is how you join. You can still turn the mic and camera on or off from the meeting controls.</p>
               <div className="mt-4 flex flex-wrap items-center gap-4">
                 <CheckRow checked={videoOn} onChange={setVideoOn} icon={<VideoGlyph small />} label="Video On" />
                 <CheckRow checked={micOn} onChange={setMicOn} icon={<Mic />} label="Mic On" />
-                <span className="inline-flex items-center gap-2 text-[13px] font-bold">
-                  <Lock /> Require Password
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={locked}
-                    onClick={() => setLocked((on) => !on)}
-                    className={`relative h-6 w-11 rounded-full ${locked ? "bg-[#6d4dff]" : "bg-[#e4def3]"}`}
-                  >
-                    <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow ${locked ? "left-5" : "left-0.5"}`} />
-                  </button>
-                </span>
               </div>
             </div>
 
             <button
               type="submit"
               disabled={pending}
-              className="mt-6 inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#6a4bff] to-[#7d5cff] text-[14px] font-extrabold text-white shadow-[0_12px_24px_rgba(109,77,255,0.28)] disabled:opacity-60"
+              className="mt-6 inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#6a4bff] to-[#7d5cff] text-[14px] font-extrabold text-white disabled:opacity-60"
             >
               <CalMini light />
               {pending ? "Saving…" : "Create Meeting"}
               <span aria-hidden="true">→</span>
             </button>
+            <ToastWatch message={state.error} />
             {state.error ? <p className="mt-3 text-[13px] font-semibold text-[#c2415b]">{state.error}</p> : null}
           </form>
-        </section>
+          </div>
+        </div>
 
-        <aside className="xl:pt-8">
-          <p className="mb-4 hidden items-center justify-end gap-3 font-[family-name:var(--font-fraunces)] text-[1.35rem] text-[#6d4dff] italic xl:flex">
-            <Arrow />
-            Connect. Collaborate. Achieve.
-          </p>
+        <div className="flex min-w-0 flex-col gap-4">
           <div className={`relative overflow-hidden rounded-[28px] p-5 shadow-[0_18px_50px_rgba(90,70,160,0.08)] ${card}`}>
             <div className="pointer-events-none absolute -top-10 right-0 h-40 w-40 rounded-full bg-[#efe7ff]" aria-hidden="true" />
             <p className="relative inline-flex items-center gap-2 text-[12.5px] font-bold text-[#6d4dff]">
@@ -245,27 +320,14 @@ export function CreateMeetingScreen({ defaultDate, dark }: { defaultDate: string
               {title.trim() || "Share the link or start the meeting anytime."}
             </p>
             <PreviewLaptop />
-            <div className={`relative mt-4 flex items-center gap-2 rounded-2xl border p-2 ${line}`}>
-              <span className={`min-w-0 flex-1 truncate px-2 text-[12.5px] font-semibold ${muted}`}>
-                <LinkGlyph /> Link appears after you create it
-              </span>
-              <button
-                type="button"
-                onClick={() => setCopyNote("The link is ready after you create the meeting.")}
-                className="inline-flex h-9 shrink-0 items-center rounded-xl bg-[#6d4dff] px-3 text-[12.5px] font-bold text-white"
-              >
-                Copy Link
-              </button>
-            </div>
-            {copyNote ? <p className="relative mt-2 text-center text-[12px] font-semibold text-[#6d4dff]">{copyNote}</p> : null}
           </div>
-          <div className="mt-4 grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Tile icon={<Bolt />} label={"Instant\nJoin"} tint="bg-[#f3eeff] text-[#6d4dff]" />
             <Tile icon={<Shield />} label={"Secure\n& Private"} tint="bg-[#e9fbf3] text-[#1f9d62]" />
             <Tile icon={<PeopleMini />} label={"Invite\nTeam"} tint="bg-[#f3eeff] text-[#6d4dff]" />
             <Tile icon={<CalMini />} label={"Add to\nCalendar"} tint="bg-[#f4f1fb] text-[#6f6a86]" />
           </div>
-        </aside>
+        </div>
       </div>
     </main>
   );
@@ -286,7 +348,7 @@ function FieldLabel({ children }: { children: ReactNode }) {
 
 function Field({ icon, className, children }: { icon: ReactNode; className: string; children: ReactNode }) {
   return (
-    <span className={`flex h-12 items-center gap-2 rounded-2xl border px-3 ${className}`}>
+    <span className={`flex h-12 items-center gap-2 rounded-2xl border px-3 focus-within:border-[#c4b6ff] ${className}`}>
       <span className="text-[#9a93b5]">{icon}</span>
       {children}
     </span>
@@ -372,15 +434,77 @@ function CalMini({ light = false }: { light?: boolean }) {
 function ClockMini() {
   return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M12 8v5l3 2" /></svg>;
 }
-function GlobeMini() {
-  return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M3 12h18M12 4c2.5 2.5 2.5 13 0 16M12 4c-2.5 2.5-2.5 13 0 16" /></svg>;
-}
 function DocMini() {
   return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9a93b5" strokeWidth="1.8" aria-hidden="true"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" /><path d="M14 3v6h6" /></svg>;
 }
 function PeopleMini() {
   return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="9" cy="9" r="3" /><path d="M3.5 19a5.5 5.5 0 0 1 11 0" /><circle cx="17" cy="9" r="2.3" /></svg>;
 }
+function nextOpenTime(date: string) {
+  if (date !== todayKey()) return "10:00";
+  const now = zonedParts(new Date());
+  let hour = now.hour;
+  let minute = now.minute + 1;
+  if (minute >= 60) {
+    minute = 0;
+    hour += 1;
+  }
+  if (hour > 23) return "";
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+type MeetingDraft = {
+  title: string;
+  description: string;
+  participants: string[];
+  date: string;
+  startTime: string;
+  videoOn: boolean;
+  micOn: boolean;
+};
+
+function seedDraft(defaultDate: string): MeetingDraft {
+  const saved = typeof window === "undefined" ? null : readDraft();
+  const date = saved?.date && saved.date >= todayKey() ? saved.date : defaultDate;
+  return {
+    title: saved?.title ?? "",
+    description: saved?.description ?? "",
+    participants: saved && saved.participants.length ? saved.participants : [""],
+    date,
+    startTime: saved?.startTime && isUpcoming(date, saved.startTime) ? saved.startTime : nextOpenTime(date),
+    videoOn: saved ? saved.videoOn : true,
+    micOn: saved ? saved.micOn : true,
+  };
+}
+
+function readDraft(): MeetingDraft | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<MeetingDraft>;
+    if (!parsed || typeof parsed !== "object") return null;
+    return {
+      title: typeof parsed.title === "string" ? parsed.title : "",
+      description: typeof parsed.description === "string" ? parsed.description : "",
+      participants: Array.isArray(parsed.participants) ? parsed.participants.filter((item) => typeof item === "string").slice(0, 7) : [""],
+      date: typeof parsed.date === "string" ? parsed.date : "",
+      startTime: typeof parsed.startTime === "string" ? parsed.startTime : "",
+      videoOn: parsed.videoOn !== false,
+      micOn: parsed.micOn !== false,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(draft: MeetingDraft) {
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    /* the form still keeps what was typed */
+  }
+}
+
 function isUpcoming(date: string, time: string) {
   if (!parseDateKey(date)) return false;
   const match = time.match(/^(\d{2}):(\d{2})$/);
@@ -398,14 +522,8 @@ function Check() {
 function Mic() {
   return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M6 11a6 6 0 0 0 12 0M12 17v4" /></svg>;
 }
-function Lock() {
-  return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>;
-}
 function Eye() {
   return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z" /><circle cx="12" cy="12" r="2.5" /></svg>;
-}
-function LinkGlyph() {
-  return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="mr-1 inline" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.2 1.2" /><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1.2-1.2" /></svg>;
 }
 function Chat() {
   return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M5 16.5 3 20l4-1.5A9 9 0 1 0 5 16.5z" /></svg>;

@@ -9,7 +9,7 @@ export function PublicHeader() {
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-5 xl:max-w-7xl">
         <Logo />
         <Link
-          href="/login"
+          href="/signin"
           className="inline-flex h-10 shrink-0 items-center rounded-full px-3.5 text-sm font-medium transition hover:bg-foreground hover:text-background sm:px-4"
         >
           Log in
@@ -25,7 +25,7 @@ export function PublicFooter() {
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between sm:px-5 xl:max-w-7xl">
         <p className="text-sm text-muted">{TIME_ZONE_LABEL}</p>
         <nav aria-label="Account" className="flex items-center gap-5 text-sm font-medium">
-          <Link href="/login" className="transition hover:text-accent">
+          <Link href="/signin" className="transition hover:text-accent">
             Log in
           </Link>
           <Link href="/signup" className="transition hover:text-accent">

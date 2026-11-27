@@ -25,6 +25,7 @@ export function GuestNameGate({ token, title }: { token: string; title: string }
         messages={[]}
         files={[]}
         selfId={room.selfId}
+        hostId={room.hostId}
         exitTo="/"
         visitor
         displayName={name.trim()}

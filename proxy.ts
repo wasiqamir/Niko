@@ -9,13 +9,14 @@ export function proxy(request: NextRequest) {
   if (
     (pathname.startsWith("/home") ||
       pathname.startsWith("/dashboard") ||
+      pathname === "/meetings" ||
       pathname.startsWith("/book") ||
       pathname.startsWith("/links") ||
       pathname.startsWith("/teams/meetings")) &&
     !hasSession
   ) {
     const url = request.nextUrl.clone();
-    url.pathname = "/login";
+    url.pathname = "/signin";
     url.searchParams.set("next", `${pathname}${request.nextUrl.search}`);
     return NextResponse.redirect(url);
   }
@@ -29,6 +30,7 @@ export const config = {
     "/home/:path*",
     "/dashboard",
     "/dashboard/:path*",
+    "/meetings",
     "/book",
     "/book/:path*",
     "/links",

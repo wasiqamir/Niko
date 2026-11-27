@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useActionState } from "react";
 import { saveOpenHours, type HoursState } from "@/app/actions/meetings";
 import { Notice } from "@/components/notice";
+import { ToastWatch } from "@/components/toast-watch";
 import { SubmitButton } from "@/components/submit-button";
 import { WEEKDAYS, formatClock, formatHourSpan } from "@/lib/time";
 
@@ -130,6 +131,8 @@ export function OpenHoursEditor({
       </div>
       <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
+          <ToastWatch message={state.error} />
+          <ToastWatch message={state.saved ? "Open hours saved. Each day keeps its own blocks." : null} tone="success" />
           {state.error ? <Notice tone="error">{state.error}</Notice> : null}
           {state.saved ? <Notice tone="info">Open hours saved. Each day keeps its own blocks.</Notice> : null}
         </div>

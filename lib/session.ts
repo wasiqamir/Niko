@@ -8,9 +8,9 @@ import { hashToken, randomToken } from "@/lib/tokens";
 export const SESSION_COOKIE = "niko_session";
 const SESSION_DAYS = 30;
 
-export async function createSession(userId: string) {
+export async function createSession(userId: string, remember = false) {
   const token = randomToken();
-  const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
+  const expiresAt = new Date(Date.now() + (remember ? SESSION_DAYS : 1) * 24 * 60 * 60 * 1000);
 
   await prisma.session.create({
     data: {
@@ -26,7 +26,7 @@ export async function createSession(userId: string) {
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    expires: expiresAt,
+    ...(remember ? { expires: expiresAt } : {}),
   });
 }
 

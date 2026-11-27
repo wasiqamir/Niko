@@ -12,7 +12,7 @@ const STALE_MS = 12_000;
 
 export async function loadCallRoom(code: string) {
   const user = await getOptionalUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent(`/m/${code}/call`)}`);
+  if (!user) redirect(`/signin?next=${encodeURIComponent(`/m/${code}/call`)}`);
   if (!user.emailVerifiedAt) {
     redirect(`/check-email?email=${encodeURIComponent(user.email)}`);
   }

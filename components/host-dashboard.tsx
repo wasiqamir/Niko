@@ -2,6 +2,7 @@ import Link from "next/link";
 import { CopyLink } from "@/components/copy-link";
 import { MeetingList, type MeetingCard } from "@/components/meeting-list";
 import { Notice } from "@/components/notice";
+import { ToastWatch } from "@/components/toast-watch";
 import { OpenHoursEditor } from "@/components/open-hours-form";
 
 export function HostDashboard({
@@ -74,6 +75,15 @@ export function HostDashboard({
         </section>
       ) : null}
 
+      <ToastWatch
+        message={
+          notice === "mail"
+            ? "This time is open again, but the email to the participant could not be sent."
+            : notice === "cancel-mail"
+              ? "The meeting is cancelled and the hour is open, but an email could not be sent."
+              : null
+        }
+      />
       {notice === "mail" ? (
         <Notice tone="error">This time is open again, but the email to the participant could not be sent.</Notice>
       ) : null}

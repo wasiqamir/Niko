@@ -50,6 +50,7 @@ export type GuestJoinResult =
       livekitUrl: string;
       livekitToken: string;
       selfId: string;
+      hostId: string;
       startVideo: boolean;
       startMic: boolean;
     };
@@ -61,7 +62,7 @@ export async function joinOpenRoomByName(code: string, name: string, identity: s
   await closeDueRooms();
   const room = await prisma.room.findUnique({
     where: { code },
-    select: { code: true, title: true, endAt: true, status: true, startVideo: true, startMic: true },
+    select: { code: true, title: true, endAt: true, status: true, hostId: true, startVideo: true, startMic: true },
   });
   if (!room || room.status !== "UPCOMING" || room.endAt.getTime() <= Date.now()) {
     return { error: "This meeting is closed." };
@@ -75,6 +76,7 @@ export async function joinOpenRoomByName(code: string, name: string, identity: s
     livekitUrl: live.url,
     livekitToken: live.token,
     selfId: identity,
+    hostId: room.hostId,
     startVideo: room.startVideo,
     startMic: room.startMic,
   };
@@ -86,7 +88,7 @@ export async function joinGuestByName(token: string, name: string): Promise<Gues
   await closeDueRooms();
   const pass = await prisma.roomGuest.findUnique({
     where: { tokenHash: hashToken(token) },
-    include: { room: { select: { code: true, title: true, endAt: true, status: true, startVideo: true, startMic: true } } },
+    include: { room: { select: { code: true, title: true, endAt: true, status: true, hostId: true, startVideo: true, startMic: true } } },
   });
   if (!pass || pass.room.status !== "UPCOMING" || pass.room.endAt.getTime() <= Date.now()) {
     return { error: "This meeting is closed." };
@@ -99,7 +101,8 @@ export async function joinGuestByName(token: string, name: string): Promise<Gues
     endsAt: pass.room.endAt.toISOString(),
     livekitUrl: live.url,
       livekitToken: live.token,
-      selfId: pass.id,
+      selfId: `guest_${pass.id}`,
+      hostId: pass.room.hostId,
       startVideo: pass.room.startVideo,
       startMic: pass.room.startMic,
     };
@@ -117,6 +120,7 @@ export async function deleteUpcomingMeeting(code: string) {
   const user = await getCurrentUser();
   const result = await deleteUpcomingRoom(user.id, code);
   revalidatePath("/dashboard");
+  revalidatePath("/dashboard/meetings");
   return result;
 }
 

@@ -19,7 +19,7 @@ export default function JoinTeamPage(props: {
       mode="teams"
       title="Join the team"
       subtitle="Press the button to join and set your schedule. Opening this email does not add you yet."
-      alternate={{ href: "/login", label: "Log in" }}
+      alternate={{ href: "/signin", label: "Log in" }}
     >
       <Suspense fallback={<div className="h-64 rounded-3xl bg-line/50" />}>
         <JoinLoader searchParams={props.searchParams} />
@@ -61,7 +61,7 @@ async function JoinLoader({
       {user && user.email.toLowerCase() !== member.email ? (
         <p className="mb-4 text-sm text-warn">
           You are logged in as {user.email}.{" "}
-          <Link href="/login" className="font-medium underline underline-offset-4">
+          <Link href="/signin" className="font-medium underline underline-offset-4">
             Log in as {member.email}
           </Link>{" "}
           to join.
@@ -73,7 +73,7 @@ async function JoinLoader({
         memberName={member.name}
         memberEmail={member.email}
         signedIn={Boolean(user && user.email.toLowerCase() === member.email)}
-        loginHref={`/login?next=${encodeURIComponent(next)}`}
+        loginHref={`/signin?next=${encodeURIComponent(next)}`}
       />
     </div>
   );

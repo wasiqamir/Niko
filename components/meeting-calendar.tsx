@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useState } from "react";
 import { createMeetingLink, type LinkState } from "@/app/actions/meetings";
 import { Notice } from "@/components/notice";
+import { ToastWatch } from "@/components/toast-watch";
 import { SubmitButton } from "@/components/submit-button";
 import { TextField } from "@/components/text-field";
 import { dateKeyFromParts, daysInMonth, shiftMonth, weekdayOfKey } from "@/lib/time";
@@ -252,6 +253,7 @@ function DayForm({
           max={50}
           defaultValue="5"
         />
+        <ToastWatch message={state.error} />
         {state.error ? <Notice tone="error">{state.error}</Notice> : null}
         <SubmitButton pendingLabel="Creating…">Create link</SubmitButton>
       </form>

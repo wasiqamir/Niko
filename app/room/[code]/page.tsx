@@ -136,6 +136,7 @@ async function Room({ params, searchParams }: { params: Promise<{ code: string }
       messages={messages}
       files={files}
       selfId={user.id}
+      hostId={room.hostId}
       isHost={room.hostId === user.id}
       recordingStatus={roomStatus(room.recording?.status)}
       startVideo={room.startVideo}

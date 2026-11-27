@@ -17,7 +17,7 @@ export default function DeclinePage(props: {
     <AuthFrame
       title="Not possible?"
       subtitle="Press the button if you cannot take this meeting. The participant gets an email, and the hour opens again."
-      alternate={{ href: "/login", label: "Log in" }}
+      alternate={{ href: "/signin", label: "Log in" }}
     >
       <Suspense fallback={<div className="h-24 rounded-3xl bg-line/50" />}>
         <DeclineDetails searchParams={props.searchParams} />

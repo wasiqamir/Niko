@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import Link from "next/link";
 import { joinTeam, type TeamJoinState } from "@/app/actions/teams";
 import { Notice } from "@/components/notice";
+import { ToastWatch } from "@/components/toast-watch";
 import { SubmitButton } from "@/components/submit-button";
 import { TextField } from "@/components/text-field";
 
@@ -56,6 +57,7 @@ export function TeamJoinForm({
           />
         </>
       )}
+      <ToastWatch message={state.error} />
       {state.error ? <Notice tone="error">{state.error}</Notice> : null}
       <SubmitButton pendingLabel="Joining…">{signedIn ? "Join the team" : "Create account and join"}</SubmitButton>
       {signedIn ? null : (

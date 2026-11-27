@@ -18,7 +18,7 @@ export async function getOptionalUser() {
 
 export async function getCurrentUser() {
   const user = await getOptionalUser();
-  if (!user) redirect("/login");
+  if (!user) redirect("/signin");
   if (!user.emailVerifiedAt) {
     redirect(`/check-email?email=${encodeURIComponent(user.email)}`);
   }

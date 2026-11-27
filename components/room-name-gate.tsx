@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { joinOpenRoomByName, type GuestJoinResult } from "@/app/actions/rooms";
 import { LiveRoom } from "@/components/meeting-room";
+import { ToastWatch } from "@/components/toast-watch";
 
 type JoinedRoom = Extract<GuestJoinResult, { livekitToken: string }>;
 
@@ -25,6 +26,7 @@ export function RoomNameGate({ code, title }: { code: string; title: string }) {
         messages={[]}
         files={[]}
         selfId={room.selfId}
+        hostId={room.hostId}
         exitTo="/"
         visitor
         displayName={name.trim()}
@@ -72,6 +74,7 @@ export function RoomNameGate({ code, title }: { code: string; title: string }) {
           placeholder="Your name"
           className="mt-4 h-12 w-full rounded-2xl border border-[#ece7f5] px-3 text-[14px] outline-none placeholder:text-[#b7b0cc]"
         />
+        <ToastWatch message={error} />
         {error ? <p className="mt-2 text-[12.5px] font-semibold text-[#c2415b]">{error}</p> : null}
         <button
           type="submit"

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { formatMinuteClock, TIME_ZONE_LABEL } from "@/lib/time";
+import { ToastWatch } from "@/components/toast-watch";
 
 type Role = "host" | "participant";
 type Peer = { peerId: string; name: string; role?: Role };
@@ -764,6 +765,7 @@ export function CallRoom({
         </div>
       </div>
 
+      <ToastWatch message={status && status !== "Reconnecting…" ? status : null} />
       {status ? (
         <p className="fixed bottom-24 left-0 right-0 px-5 text-center text-sm text-gold">{status}</p>
       ) : null}

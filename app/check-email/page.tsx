@@ -17,7 +17,7 @@ export default function CheckEmailPage(props: {
     <AuthFrame
       title="Check your email"
       subtitle="Confirmation links expire in 24 hours. Your account opens after you confirm."
-      alternate={{ href: "/login", label: "Log in" }}
+      alternate={{ href: "/signin", label: "Log in" }}
     >
       <Suspense fallback={<div className="h-48 rounded-3xl bg-line/50" />}>
         <CheckEmail searchParams={props.searchParams} />
@@ -98,7 +98,7 @@ async function CheckEmail({
 
       <p className="text-sm text-muted">
         Already confirmed?{" "}
-        <Link href="/login" className="font-medium text-foreground underline underline-offset-4">
+        <Link href="/signin" className="font-medium text-foreground underline underline-offset-4">
           Log in
         </Link>
       </p>

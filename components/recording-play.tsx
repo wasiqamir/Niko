@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ToastWatch } from "@/components/toast-watch";
 
 export function RecordingPlay({ code, label = "Play" }: { code: string; label?: string }) {
   const [url, setUrl] = useState("");
@@ -26,6 +27,7 @@ export function RecordingPlay({ code, label = "Play" }: { code: string; label?: 
       <button type="button" onClick={() => void play()} className="inline-flex h-8 items-center rounded-full bg-[#6d4dff] px-3 text-[12px] font-bold text-white">
         {label}
       </button>
+      <ToastWatch message={note} />
       {note ? <p className="mt-2 text-[12px] text-[#9b2550]">{note}</p> : null}
     </div>
   );

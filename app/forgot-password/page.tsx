@@ -1,5 +1,4 @@
 import { Suspense } from "react";
-import { AuthFrame } from "@/components/auth-frame";
 import { ForgotPasswordForm } from "@/components/forgot-password-form";
 
 export const metadata = {
@@ -10,15 +9,9 @@ export default function ForgotPasswordPage(props: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   return (
-    <AuthFrame
-      title="Set a new password"
-      subtitle="Enter the email on your account. Niko will send a link that lets you choose a new password."
-      alternate={{ href: "/login", label: "Log in" }}
-    >
-      <Suspense fallback={<div className="h-48 rounded-3xl bg-line/50" />}>
-        <ForgotPassword searchParams={props.searchParams} />
-      </Suspense>
-    </AuthFrame>
+    <Suspense fallback={<div className="min-h-dvh bg-[#efeaff]" />}>
+      <ForgotPassword searchParams={props.searchParams} />
+    </Suspense>
   );
 }
 

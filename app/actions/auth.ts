@@ -10,6 +10,8 @@ import { hashToken } from "@/lib/tokens";
 import { sendAccountVerification, sendPasswordReset } from "@/lib/email";
 import { activateTeamAfterVerify } from "@/lib/teams";
 import { allowRate } from "@/lib/rate-limit";
+import { getCurrentUser } from "@/lib/auth";
+import { getDashboardBundle } from "@/lib/dashboard-data";
 import { loginSchema, resetPasswordSchema, signupSchema, type AuthState } from "@/lib/validators";
 
 const LIMITED = { error: "Too many attempts. Wait a few minutes." };
@@ -115,8 +117,15 @@ export async function login(_state: AuthState, formData: FormData): Promise<Auth
       };
     }
 
-    await createSession(user.id);
-    redirect(safeNext(formData.get("next")) ?? "/dashboard");
+    await createSession(user.id, formData.get("remember") === "on");
+    const next = safeNext(formData.get("next")) ?? "/dashboard";
+    try {
+      return { ok: true, next, workspace: await getDashboardBundle(user.id) };
+    } catch (bundleError) {
+      unstable_rethrow(bundleError);
+      console.error(bundleError);
+      return { ok: true, next };
+    }
   } catch (error) {
     unstable_rethrow(error);
     console.error(error);
@@ -235,13 +244,18 @@ export async function resetPassword(_state: AuthState, formData: FormData): Prom
       prisma.session.deleteMany({ where: { userId: record.userId } }),
     ]);
     await createSession(record.userId);
+    try {
+      return { ok: true, next: "/dashboard", workspace: await getDashboardBundle(record.userId) };
+    } catch (bundleError) {
+      unstable_rethrow(bundleError);
+      console.error(bundleError);
+      return { ok: true, next: "/dashboard" };
+    }
   } catch (error) {
     unstable_rethrow(error);
     console.error(error);
     return { error: "We couldn't save that password. Try again." };
   }
-
-  redirect("/dashboard");
 }
 
 export async function verifyEmail(_state: AuthState, formData: FormData): Promise<AuthState> {
@@ -276,11 +290,47 @@ export async function verifyEmail(_state: AuthState, formData: FormData): Promis
       console.error(error);
     }
     await createSession(record.userId);
+    try {
+      return { ok: true, next: "/dashboard", workspace: await getDashboardBundle(record.userId) };
+    } catch (bundleError) {
+      unstable_rethrow(bundleError);
+      console.error(bundleError);
+      return { ok: true, next: "/dashboard" };
+    }
   } catch (error) {
     unstable_rethrow(error);
     console.error(error);
     return { error: "We couldn't confirm that email. Try again." };
   }
+}
 
-  redirect("/dashboard");
+export async function changePassword(_state: AuthState | null, formData: FormData): Promise<AuthState> {
+  const user = await getCurrentUser();
+  const currentPassword = String(formData.get("currentPassword") ?? "");
+  const parsed = resetPasswordSchema.safeParse({
+    password: formData.get("password"),
+    confirmPassword: formData.get("confirmPassword"),
+  });
+  if (!parsed.success) return fieldErrors(parsed.error);
+  if (parsed.data.password !== parsed.data.confirmPassword) {
+    return { fieldErrors: { confirmPassword: ["Passwords do not match."] } };
+  }
+  if (!(await allowRate(`password:${user.id}`, 5, 10 * 60 * 1000))) return LIMITED;
+
+  try {
+    const record = await prisma.user.findUnique({ where: { id: user.id }, select: { passwordHash: true } });
+    if (!record || !(await verifyPassword(currentPassword, record.passwordHash))) {
+      return { error: "Current password is incorrect." };
+    }
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: await hashPassword(parsed.data.password) },
+    });
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error(error);
+    return { error: "We couldn't save that password. Try again." };
+  }
+
+  return { ok: true };
 }

@@ -2,6 +2,7 @@ import { resendTeamInvite } from "@/app/actions/teams";
 import { ArrangeTeamForm } from "@/components/arrange-team-form";
 import { JoinMeeting } from "@/components/join-meeting";
 import { Notice } from "@/components/notice";
+import { ToastWatch } from "@/components/toast-watch";
 import { SubmitButton } from "@/components/submit-button";
 import { formatMeetingWhen } from "@/lib/time";
 
@@ -43,6 +44,22 @@ export function TeamDesk({
           : "Set your hours below. The team creator arranges today's meeting from everyone's schedule."}
       </p>
 
+      <ToastWatch
+        tone={notice === "team" || notice === "invite" ? "success" : "error"}
+        message={
+          notice === "team"
+            ? "Today's meeting is set. Everyone has the time by email."
+            : notice === "team-mail"
+              ? "The meeting is on the team schedule, but one or more emails could not be sent."
+              : notice === "invite"
+                ? "The invite was sent again."
+                : notice === "invite-wait"
+                  ? "Wait a minute before sending that invite again."
+                  : notice === "invite-mail"
+                    ? "That invite email could not be sent."
+                    : null
+        }
+      />
       {notice === "team" ? (
         <div className="mt-4">
           <Notice tone="info">Today&apos;s meeting is set. Everyone has the time by email.</Notice>

@@ -1,351 +1,193 @@
 "use client";
 
-import { useActionState, useState, type ReactNode } from "react";
+import { useActionState, type ReactNode } from "react";
 import Link from "next/link";
-import { AppShell } from "@/components/app-shell";
-import { RecordingPlay } from "@/components/recording-play";
-import { deleteUpcomingMeeting, startInstantMeeting } from "@/app/actions/rooms";
-
-export type DashMeeting = {
-  code: string;
-  title: string;
-  month: string;
-  day: string;
-  time: string;
-  badge: string;
-  action: "Join" | "View";
-};
-
-export type DashFile = {
-  id: string;
-  code: string;
-  name: string;
-  size: string;
-  who: string;
-};
-
-export type DashRecording = {
-  code: string;
-  title: string;
-  length: string;
-  ready: boolean;
-};
-
-function DeleteMeeting({ code }: { code: string }) {
-  const [pending, setPending] = useState(false);
-
-  return (
-    <button
-      type="button"
-      disabled={pending}
-      onClick={() => {
-        setPending(true);
-        void deleteUpcomingMeeting(code).finally(() => setPending(false));
-      }}
-      className="inline-flex h-8 shrink-0 items-center rounded-full px-2 text-[12px] font-bold text-[#e23b5a] disabled:opacity-50"
-    >
-      {pending ? "…" : "Delete"}
-    </button>
-  );
-}
-
-function MeetingLink({ url }: { url: string }) {
-  const [copied, setCopied] = useState(false);
-
-  return (
-    <span className="flex w-full min-w-0 items-center gap-1.5">
-      <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-[#6d4dff]">{url}</span>
-      <button
-        type="button"
-        className="shrink-0 rounded-full bg-[#f3eeff] px-2 py-0.5 text-[11px] font-bold text-[#6d4dff]"
-        onClick={() => {
-          void navigator.clipboard.writeText(url).then(() => {
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1500);
-          });
-        }}
-      >
-        {copied ? "Copied" : "Copy"}
-      </button>
-    </span>
-  );
-}
-
-export type DashStats = {
-  meetings: string;
-  people: string;
-  time: string;
-  rate: string;
-};
+import { startInstantMeeting } from "@/app/actions/rooms";
+import { useDashDark } from "@/components/app-shell";
+import { ToastWatch } from "@/components/toast-watch";
+import { DashHero } from "@/components/dash-hero";
+import { MeetingJoin } from "@/components/meeting-join";
+import type { DashMeeting, DashStats } from "@/lib/dashboard-types";
 
 export function DashboardScreen({
   name,
-  email,
   upcoming,
   past,
-  recordings,
   stats,
   next,
   weekCount,
-  origin,
   mailed = false,
 }: {
   name: string;
-  email: string;
   upcoming: DashMeeting[];
   past: DashMeeting[];
-  files: DashFile[];
-  recordings: DashRecording[];
   stats: DashStats;
   next: DashMeeting | null;
   weekCount: number;
-  origin: string;
   mailed?: boolean;
 }) {
-  const [query, setQuery] = useState("");
-  const first = name.trim().split(/\s+/)[0] || name;
-  const needle = query.trim().toLowerCase();
-  const meetings = upcoming.filter((meeting) => meeting.title.toLowerCase().includes(needle));
-  const pastMeetings = past.filter((meeting) => meeting.title.toLowerCase().includes(needle));
-  const shownRecordings = recordings.filter((recording) => recording.title.toLowerCase().includes(needle));
-
+  const dark = useDashDark();
+  const card = dark ? "bg-[#221c3c] text-[#f6f3ff]" : "bg-white text-[#1c1733]";
+  const muted = dark ? "text-[#c8c2de]" : "text-[#8a84a8]";
+  const divide = dark ? "divide-[#3a3260]" : "divide-[#f1eef8]";
+  const chip = dark ? "bg-[#2c2548] text-[#f6f3ff]" : "bg-[#f6f3ff] text-[#1c1733]";
+  const tile = dark ? "bg-[#2a2444] text-[#d9d3f5]" : "bg-[#f7f4ff] text-[#5c5678]";
   return (
-    <AppShell name={name} email={email} current="dashboard" query={query} onQuery={setQuery}>
-      {(dark) => (
           <main className="space-y-4 px-4 pb-8 sm:px-6">
-            <section className="relative overflow-hidden rounded-[28px] bg-gradient-to-r from-[#6a4bff] via-[#7d5cff] to-[#b07cff] px-6 py-7 text-white sm:px-8">
-              <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-                <div className="absolute -top-16 left-1/3 h-56 w-56 rounded-full bg-white/15 blur-2xl" />
-                <div className="absolute right-0 bottom-0 h-48 w-72 rounded-full bg-[#d8c7ff]/30 blur-2xl" />
-              </div>
-              <div className="relative grid items-center gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-                <div>
-                  <h1 className="text-[2rem] font-extrabold tracking-[-0.04em] sm:text-[2.45rem]">Welcome back, {first}!</h1>
-                  <p className="mt-2 max-w-md text-[14.5px] text-white/85">Plan your next meeting or check your upcoming sessions.</p>
-                  <Link href="/meetings" className="mt-5 inline-flex h-11 items-center gap-2 rounded-full bg-white px-4 text-[13.5px] font-bold text-[#1c1733] shadow-lg">
-                    <VideoIcon />
-                    Create a Meeting
-                    <span aria-hidden="true">→</span>
-                  </Link>
-                </div>
-                <HeroLaptop />
-              </div>
-            </section>
+            <DashHero name={name} />
 
             <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <Stat icon={<CalBadge />} value={stats.meetings} label="Total Meetings" delta="" stroke="#7c5cff" />
-              <Stat icon={<PeopleBadge />} value={stats.people} label="People met" delta="" stroke="#5b8cff" />
-              <Stat icon={<ClockBadge />} value={stats.time} label="Meeting Time" delta="" stroke="#3dcb8a" />
-              <Stat icon={<StarBadge />} value={stats.rate} label="Success Rate" delta="" stroke="#f0b429" />
+              <Stat dark={dark} icon={<CalBadge />} value={stats.meetings} label="Total Meetings" hint="Every meeting on your account, upcoming and finished." stroke="#7c5cff" />
+              <Stat dark={dark} icon={<PeopleBadge />} value={stats.people} label="People met" hint="People, besides you, who have a seat in your meetings." stroke="#5b8cff" />
+              <Stat dark={dark} icon={<ClockBadge />} value={stats.time} label="Meeting Time" hint="Time you actually spent in your meetings." stroke="#3dcb8a" />
+              <Stat dark={dark} icon={<StarBadge />} value={stats.rate} label="Success Rate" hint="How often your meetings finish as planned." stroke="#f0b429" />
             </section>
 
-            <section className="grid items-start gap-3 xl:grid-cols-[minmax(0,1.35fr)_minmax(220px,0.82fr)_minmax(220px,0.9fr)]">
-              <article id="meetings" className={`rounded-[24px] p-4 shadow-sm sm:p-5 ${dark ? "bg-[#221c3c]" : "bg-white"}`}>
+            <section className="grid items-stretch gap-3 xl:grid-cols-3">
+              <article className={`relative flex max-h-56 flex-col overflow-hidden rounded-[24px] shadow-sm xl:max-h-none xl:min-h-0 ${card}`}>
+                <div className="flex min-h-0 flex-1 flex-col p-4 xl:absolute xl:inset-0">
                 <div className="flex items-center justify-between">
                   <h2 className="text-[15px] font-extrabold">Upcoming Meetings</h2>
-                  <a href="#meetings" className="text-[12.5px] font-bold text-[#6d4dff]">View All</a>
+                  <Link href="/dashboard/meetings" className="text-[12.5px] font-bold text-[#6d4dff]">View All</Link>
                 </div>
                 {mailed ? <p className="mt-3 rounded-2xl bg-[#e9fbf3] px-3 py-2 text-[13px] font-bold text-[#1f9d62]">Email sent to guest for joining.</p> : null}
-                <ul className="mt-3 max-h-[16rem] divide-y divide-[#f1eef8] overflow-y-auto overscroll-y-contain pe-2 [scrollbar-color:#cfc6e6_transparent] [scrollbar-gutter:stable] [scrollbar-width:thin]">
-                  {meetings.length === 0 ? <li className="py-6 text-[13px] text-[#8a84a8]">Nothing coming up.</li> : null}
-                  {meetings.map((meeting) => (
-                    <li key={meeting.code} className="flex items-start gap-3 py-3">
-                      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[#f6f3ff] text-center leading-tight">
-                        <span className="text-[9px] font-bold text-[#8a84a8]">{meeting.month}</span>
-                        <span className="text-[14px] font-extrabold">{meeting.day}</span>
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-start justify-between gap-3">
-                          <span className="min-w-0">
-                            <span className="block truncate text-[13.5px] font-bold">{meeting.title}</span>
-                            <span className="mt-1 block text-[12px] text-[#8a84a8]">{meeting.time}</span>
-                          </span>
-                          <span className="flex w-[10.5rem] shrink-0 flex-col items-stretch gap-1.5 overflow-hidden sm:w-44">
-                            <span className="flex items-center justify-end gap-1">
-                              <Link href={`/room/${meeting.code}`} className={`inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[12px] font-bold sm:px-3 ${meeting.action === "Join" ? "bg-[#6d4dff] text-white" : "bg-[#f3eeff] text-[#6d4dff]"}`}>
-                                {meeting.action === "Join" ? <VideoIcon small /> : null}
-                                {meeting.action}
-                              </Link>
-                              <DeleteMeeting code={meeting.code} />
-                            </span>
-                            <MeetingLink url={`${origin}/room/${meeting.code}`} />
-                          </span>
-                        </span>
-                      </span>
+                <ul className={`mt-3 min-h-0 flex-1 divide-y overflow-y-auto overscroll-y-contain pe-2 [scrollbar-color:#cfc6e6_transparent] [scrollbar-gutter:stable] [scrollbar-width:thin] ${divide}`}>
+                  {upcoming.length === 0 ? <li className={`py-6 text-[13px] ${muted}`}>Nothing coming up.</li> : null}
+                  {upcoming.map((meeting) => (
+                    <li key={meeting.code} className="py-3">
+                      <span className="block truncate text-[14px] font-bold">{meeting.title}</span>
+                      <span className={`mt-0.5 block truncate text-[12.5px] ${muted}`}>{meeting.time}</span>
                     </li>
                   ))}
                 </ul>
+                </div>
               </article>
 
-              <article className={`rounded-[24px] p-4 shadow-sm ${dark ? "bg-[#221c3c]" : "bg-white"}`}>
+              <article className={`rounded-[24px] p-4 shadow-sm ${card}`}>
                 <h2 className="flex items-center gap-2 text-[15px] font-extrabold"><Bolt /> Quick Actions</h2>
-                <div className="mt-4 grid grid-cols-2 gap-3">
-                  <InstantMeeting icon={<VideoIcon />} />
-                  <Action href="/meetings" icon={<CalBadge />} label="Schedule Meeting" />
-                  <Action href="/coming-soon" icon={<PeopleBadge />} label="Invite Team" />
-                  <Action href="/dashboard#files" icon={<FolderIcon />} label="Share Files" />
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                  <InstantMeeting tile={tile} icon={<VideoIcon />} />
+                  <Action href="/meetings" tile={tile} icon={<CalBadge />} label="Schedule Meeting" />
                 </div>
               </article>
 
-              <article id="calendar" className={`rounded-[24px] p-4 shadow-sm ${dark ? "bg-[#221c3c]" : "bg-white"}`}>
-                <div className="flex items-center justify-between">
-                  <h2 className="text-[15px] font-extrabold">Next Event</h2>
-                  <a href="#calendar" className="text-[12.5px] font-bold text-[#6d4dff]">View Calendar</a>
-                </div>
-                <div className="mt-6 text-center">
+              <article className={`relative flex max-h-56 flex-col overflow-hidden rounded-[24px] shadow-sm xl:max-h-none xl:min-h-0 ${card}`}>
+                <div className="flex min-h-0 flex-1 flex-col p-4 xl:absolute xl:inset-0">
+                <h2 className="text-[15px] font-extrabold">Next Events</h2>
+                <div className="mt-2 grid min-h-0 flex-1 place-items-center text-center">
                   {next ? (
-                    <>
-                      <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-[#f4efff] text-[#6d4dff]"><CalBadge /></div>
-                      <p className="mt-4 text-[14px] font-extrabold">{next.title}</p>
-                      <p className="mt-1 text-[12.5px] text-[#8a84a8]">{next.time}</p>
-                      <Link href={`/room/${next.code}`} className="mt-4 inline-flex h-10 items-center rounded-full bg-[#6d4dff] px-4 text-[13px] font-bold text-white">Join</Link>
-                    </>
+                    <div className="min-w-0">
+                      <p className="truncate text-[13.5px] font-extrabold">{next.title}</p>
+                      <p className={`mt-0.5 truncate text-[12px] ${muted}`}>{next.time}</p>
+                      <MeetingJoin code={next.code} startAt={next.startAt} action={next.action} className="mt-2 inline-flex h-8 items-center rounded-full bg-[#6d4dff] px-3.5 text-[12.5px] font-bold text-white">Join</MeetingJoin>
+                    </div>
                   ) : (
-                    <>
-                      <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-[#f4efff] text-[#6d4dff]"><CalBadge /></div>
-                      <p className="mt-4 text-[14px] font-extrabold">No upcoming events</p>
-                      <p className="mt-1 text-[12.5px] text-[#8a84a8]">Schedule a meeting to get started.</p>
-                      <Link href="/meetings" className="mt-4 inline-flex h-10 items-center rounded-full bg-[#6d4dff] px-4 text-[13px] font-bold text-white">Create Meeting</Link>
-                    </>
+                    <div>
+                      <p className="text-[13.5px] font-extrabold">No upcoming events</p>
+                      <Link href="/meetings" className="mt-2 inline-flex h-8 items-center rounded-full bg-[#6d4dff] px-3.5 text-[12.5px] font-bold text-white">Create Meeting</Link>
+                    </div>
                   )}
                 </div>
+                </div>
               </article>
             </section>
 
-            <section className="grid items-stretch gap-3 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
-              <article className={`rounded-[24px] p-4 shadow-sm sm:p-5 ${dark ? "bg-[#221c3c]" : "bg-white"}`}>
+            <section className="grid items-stretch gap-3 xl:grid-cols-2">
+              <article className={`rounded-[24px] p-4 shadow-sm sm:p-5 ${card}`}>
                 <div className="flex items-center justify-between">
                   <h2 className="flex items-center gap-2 text-[15px] font-extrabold"><Bars /> Your Activity</h2>
-                  <span className={`rounded-full px-3 py-1 text-[12px] font-semibold ${dark ? "bg-[#2c2548]" : "bg-[#f6f3ff] text-[#6f6a86]"}`}>Last 7 Days ▾</span>
+                  <span className={`rounded-full px-3 py-1 text-[12px] font-semibold ${chip}`}>Last 7 Days</span>
                 </div>
-                <ActivityChart count={weekCount} />
+                <ActivityChart count={weekCount} dark={dark} />
               </article>
-              <article className="relative overflow-hidden rounded-[24px] bg-gradient-to-r from-[#6d4dff] to-[#8a63ff] p-6 text-white">
-                <div className="pointer-events-none absolute -right-6 bottom-0 h-40 w-40 rounded-full bg-white/10" aria-hidden="true" />
-                <h2 className="relative text-[1.45rem] font-extrabold tracking-tight">Work Better Together</h2>
-                <p className="relative mt-2 max-w-xs text-[13.5px] leading-6 text-white/85">Collaborate with your team, host meetings, and stay connected — all in one place.</p>
-                <Link href="/coming-soon" className="relative mt-5 inline-flex h-11 items-center gap-2 rounded-full bg-white px-4 text-[13.5px] font-bold text-[#1c1733]">
-                  Explore Team Features <span aria-hidden="true">→</span>
-                </Link>
-                <TeamOrbit />
-              </article>
-            </section>
-
-            <section className="grid items-start gap-3 xl:grid-cols-2">
-              <article className={`rounded-[24px] p-4 shadow-sm sm:p-5 ${dark ? "bg-[#221c3c]" : "bg-white"}`}>
+              <article className={`relative flex max-h-80 flex-col overflow-hidden rounded-[24px] shadow-sm xl:max-h-none xl:min-h-0 ${card}`}>
+                <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-5 xl:absolute xl:inset-0">
                 <h2 className="text-[15px] font-extrabold">Past meetings</h2>
-                <ul className="mt-3 h-[9rem] divide-y divide-[#f1eef8] overflow-y-auto overscroll-y-contain pe-2 [scrollbar-color:#cfc6e6_transparent] [scrollbar-gutter:stable] [scrollbar-width:thin]">
-                  {pastMeetings.length === 0 ? <li className="py-6 text-[13px] text-[#8a84a8]">No past meetings yet.</li> : null}
-                  {pastMeetings.map((meeting) => (
-                    <li key={meeting.code} className="flex items-center gap-3 py-3">
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13.5px] font-bold">{meeting.title}</span>
-                        <span className="mt-0.5 block text-[12px] text-[#8a84a8]">{meeting.time}</span>
-                      </span>
-                      <Link href="/coming-soon" className="inline-flex h-8 items-center rounded-full bg-[#f3eeff] px-3 text-[12px] font-bold text-[#6d4dff]">View</Link>
+                <ul className={`mt-3 min-h-0 flex-1 divide-y overflow-y-auto overscroll-y-contain pe-2 [scrollbar-color:#cfc6e6_transparent] [scrollbar-gutter:stable] [scrollbar-width:thin] ${divide}`}>
+                  {past.length === 0 ? <li className={`py-6 text-[13px] ${muted}`}>No past meetings yet.</li> : null}
+                  {past.map((meeting) => (
+                    <li key={meeting.code} className="py-3">
+                      <span className="block truncate text-[13.5px] font-bold">{meeting.title}</span>
+                      <span className={`mt-0.5 block text-[12px] ${muted}`}>{meeting.time}</span>
                     </li>
                   ))}
                 </ul>
-              </article>
-              <article id="files" className={`rounded-[24px] p-4 shadow-sm sm:p-5 ${dark ? "bg-[#221c3c]" : "bg-white"}`}>
-                <h2 className="text-[15px] font-extrabold">Files</h2>
-                <Link href="/coming-soon" className="relative mt-3 flex h-[9rem] items-center gap-3 overflow-hidden rounded-[20px] bg-gradient-to-r from-[#6d4dff] via-[#7d5cff] to-[#9b7dff] px-4 text-white">
-                  <span className="pointer-events-none absolute inset-0" aria-hidden="true">
-                    <span className="absolute -top-8 left-1/3 h-24 w-24 rounded-full bg-white/20 blur-2xl" />
-                    <span className="absolute right-[-1rem] bottom-[-1.5rem] h-24 w-24 rounded-full bg-[#d8c7ff]/30 blur-2xl" />
-                  </span>
-                  <span className="relative grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-white/15">
-                    <ClockMark />
-                  </span>
-                  <span className="relative min-w-0">
-                    <span className="text-[10px] font-bold tracking-[0.16em] text-white/80 uppercase">Niko</span>
-                    <span className="mt-1 block font-[family-name:var(--font-fraunces)] text-[1.45rem] leading-none tracking-[-0.04em]">Coming Soon</span>
-                    <span className="mt-1.5 block text-[12px] leading-4 text-white/85">Shared files from your meetings will open here.</span>
-                  </span>
-                </Link>
+                </div>
               </article>
             </section>
 
-            <section id="recordings" className={`rounded-[24px] p-4 shadow-sm sm:p-5 ${dark ? "bg-[#221c3c]" : "bg-white"}`}>
+            <section className={`rounded-[24px] p-4 shadow-sm sm:p-5 ${card}`}>
               <h2 className="text-[15px] font-extrabold">Recordings</h2>
-              <ul className="mt-3 divide-y divide-[#f1eef8]">
-                {shownRecordings.length === 0 ? <li className="py-6 text-[13px] text-[#8a84a8]">Recordings from your meetings show up here.</li> : null}
-                {shownRecordings.map((recording) => (
-                  <li key={recording.code} className="flex flex-col gap-2 py-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="min-w-0">
-                        <span className="block truncate text-[13.5px] font-bold">{recording.title}</span>
-                        <span className="text-[12px] text-[#8a84a8]">{recording.length}</span>
-                      </span>
-                      {recording.ready ? <RecordingPlay code={recording.code} /> : <span className="text-[12px] font-bold text-[#6d4dff]">Saving</span>}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <div className={`mt-4 rounded-[20px] border border-dashed px-4 py-8 text-center ${dark ? "border-[#5b4d93] bg-[#1b1633]" : "border-[#d9d0f5] bg-[#f8f5ff]"}`}>
+                <p className="text-[15px] font-extrabold">This Feature will be Available in Pro Version</p>
+                <p className={`mx-auto mt-1 max-w-sm text-[13px] ${muted}`}>Meeting recordings will open here once Pro is on your account.</p>
+              </div>
             </section>
           </main>
-      )}
-    </AppShell>
   );
 }
 
-function Stat({ icon, value, label, delta, stroke }: { icon: ReactNode; value: string; label: string; delta: string; stroke: string }) {
+function Stat({ dark, icon, value, label, hint, stroke }: { dark: boolean; icon: ReactNode; value: string; label: string; hint: string; stroke: string }) {
   return (
-    <article className="rounded-[22px] bg-white p-4 text-[#1c1733] shadow-sm">
+    <article className={`rounded-[22px] p-4 shadow-sm ${dark ? "bg-[#221c3c] text-[#f6f3ff]" : "bg-white text-[#1c1733]"}`}>
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="text-[#6d4dff]">{icon}</div>
+          <span className="group relative inline-flex text-[#6d4dff]">
+            {icon}
+            <span role="tooltip" className="pointer-events-none absolute top-full left-0 z-20 mt-2 w-44 rounded-2xl bg-[#1c1733] px-2.5 py-2 text-[11px] font-semibold leading-4 text-white opacity-0 shadow-lg transition group-hover:opacity-100">
+              {hint}
+            </span>
+          </span>
           <p className="mt-3 text-[1.55rem] font-extrabold tracking-tight">{value}</p>
-          <p className="text-[12.5px] text-[#8a84a8]">{label}</p>
+          <p className={`text-[12.5px] ${dark ? "text-[#c8c2de]" : "text-[#8a84a8]"}`}>{label}</p>
         </div>
-        <div className="text-right">
-          {delta ? <p className="text-[12px] font-bold text-[#22a06b]">{delta}</p> : null}
-          <Spark stroke={stroke} />
-        </div>
+        <Spark stroke={stroke} />
       </div>
     </article>
   );
 }
 
-function InstantMeeting({ icon }: { icon: ReactNode }) {
+function InstantMeeting({ icon, tile }: { icon: ReactNode; tile: string }) {
   const [state, action, pending] = useActionState(startInstantMeeting, null);
 
   return (
-    <form action={action} className="min-h-[92px]">
+    <form action={action}>
       <button
         type="submit"
         disabled={pending}
-        className="grid h-full min-h-[92px] w-full place-items-center rounded-2xl bg-[#f7f4ff] px-2 py-3 text-center text-[#5c5678] disabled:opacity-60"
+        className={`grid min-h-[4.75rem] w-full place-items-center rounded-2xl px-2 py-2 text-center disabled:opacity-60 ${tile}`}
       >
         <span className="text-[#6d4dff]">{icon}</span>
-        <span className="mt-2 text-[12px] font-bold leading-4 text-[#3d3758]">{pending ? "Starting…" : "Start Instant Meeting"}</span>
+        <span className="mt-2 text-[12px] font-bold leading-4">{pending ? "Starting…" : "Start Instant Meeting"}</span>
+        <ToastWatch message={state?.error} />
         {state?.error ? <span className="mt-1 text-[11px] font-semibold leading-4 text-[#c2415b]">{state.error}</span> : null}
       </button>
     </form>
   );
 }
 
-function Action({ href, icon, label }: { href: string; icon: ReactNode; label: string }) {
+function Action({ href, icon, label, tile }: { href: string; icon: ReactNode; label: string; tile: string }) {
   return (
-    <Link href={href} className="grid min-h-[92px] place-items-center rounded-2xl bg-[#f7f4ff] px-2 py-3 text-center text-[#5c5678]">
+    <Link href={href} className={`grid min-h-[4.75rem] place-items-center rounded-2xl px-2 py-2 text-center ${tile}`}>
       <span className="text-[#6d4dff]">{icon}</span>
-      <span className="mt-2 text-[12px] font-bold leading-4 text-[#3d3758]">{label}</span>
+      <span className="mt-2 text-[12px] font-bold leading-4">{label}</span>
     </Link>
   );
 }
 
-function ActivityChart({ count }: { count: number }) {
+function ActivityChart({ count, dark }: { count: number; dark: boolean }) {
+  const grid = dark ? "#3a3260" : "#f0ecf8";
   return (
-    <svg viewBox="0 0 640 220" className="mt-2 h-[210px] w-full" role="img" aria-label="Meetings over the last 7 days, peaking at 5">
-      <line x1="48" y1="28" x2="610" y2="28" stroke="#f0ecf8" />
-      <line x1="48" y1="88" x2="610" y2="88" stroke="#f0ecf8" />
-      <line x1="48" y1="148" x2="610" y2="148" stroke="#f0ecf8" />
+    <svg viewBox="0 0 640 192" className="mt-1 block h-auto w-full" role="img" aria-label={`Meetings over the last 7 days, ${count}`}>
+      <line x1="48" y1="28" x2="610" y2="28" stroke={grid} />
+      <line x1="48" y1="88" x2="610" y2="88" stroke={grid} />
+      <line x1="48" y1="148" x2="610" y2="148" stroke={grid} />
       <text x="8" y="32" fill="#b0aac4" fontSize="11">10</text>
       <text x="14" y="92" fill="#b0aac4" fontSize="11">5</text>
       <text x="14" y="152" fill="#b0aac4" fontSize="11">0</text>
       <path d="M70 112 C110 112 120 96 160 98 C210 100 220 118 270 112 C320 106 330 62 380 58 C430 54 440 100 490 96 C540 92 550 78 590 84 L590 148 L70 148 Z" fill="url(#activityFill)" />
       <path d="M70 112 C110 112 120 96 160 98 C210 100 220 118 270 112 C320 106 330 62 380 58 C430 54 440 100 490 96 C540 92 550 78 590 84" fill="none" stroke="#7c5cff" strokeWidth="3" strokeLinecap="round" />
-      <circle cx="380" cy="58" r="5" fill="#fff" stroke="#7c5cff" strokeWidth="3" />
+      <circle cx="380" cy="58" r="5" fill={dark ? "#221c3c" : "#fff"} stroke="#7c5cff" strokeWidth="3" />
       <g>
         <rect x="332" y="18" width="92" height="26" rx="8" fill="#1c1733" />
         <text x="378" y="35" textAnchor="middle" fill="#fff" fontSize="11" fontWeight="700">{count} Meetings</text>
@@ -371,37 +213,6 @@ function Spark({ stroke }: { stroke: string }) {
   );
 }
 
-function HeroLaptop() {
-  const faces = ["/landing/call-1.jpg", "/landing/call-2.jpg", "/landing/call-3.jpg", "/landing/call-4.jpg"];
-  return (
-    <div className="relative hidden h-[168px] lg:block" aria-hidden="true">
-      <span className="absolute top-2 left-2 grid h-12 w-12 place-items-center rounded-2xl bg-[#6d4dff] text-white shadow-lg"><VideoIcon /></span>
-      <div className="absolute top-4 right-6 w-[230px] rounded-t-2xl bg-[#241c3d] p-1.5 shadow-2xl">
-        <div className="grid grid-cols-2 gap-1 overflow-hidden rounded-xl">
-          {faces.map((src) => (
-            <img key={src} src={src} alt="" className="h-[62px] w-full object-cover" />
-          ))}
-        </div>
-      </div>
-      <div className="absolute right-4 bottom-6 h-2.5 w-[250px] rounded-b-md bg-[#d5d8e2]" />
-      <div className="absolute right-10 bottom-4 h-1.5 w-[190px] rounded-b-lg bg-[#c5c9d4]" />
-      <span className="absolute top-0 right-0 text-xl text-white/80">✦</span>
-      <span className="absolute right-0 bottom-8 h-10 w-14 rotate-12 rounded-xl bg-[#c4b5fd]/80" />
-    </div>
-  );
-}
-
-function TeamOrbit() {
-  return (
-    <div className="pointer-events-none absolute right-4 bottom-4 hidden h-28 w-28 sm:block" aria-hidden="true">
-      <span className="absolute inset-2 rounded-full border border-white/30" />
-      <span className="absolute top-1 left-8 h-8 w-8 rounded-full bg-white/80" />
-      <span className="absolute right-2 bottom-6 h-8 w-8 rounded-full bg-[#d8ccff]" />
-      <span className="absolute bottom-1 left-6 h-7 w-7 rounded-full bg-white/60" />
-    </div>
-  );
-}
-
 function VideoIcon({ small = false }: { small?: boolean }) {
   const size = small ? 12 : 16;
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="3" y="7" width="12" height="10" rx="2" /><path d="m15 11 6-3v8l-6-3z" /></svg>;
@@ -423,15 +234,4 @@ function Bolt() {
 }
 function Bars() {
   return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7c5cff" strokeWidth="1.8" aria-hidden="true"><path d="M4 19V10M10 19V5M16 19v-7M22 19H2" /></svg>;
-}
-function FolderIcon() {
-  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 7h6l2 2h10v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>;
-}
-function ClockMark() {
-  return (
-    <svg viewBox="0 0 64 64" className="h-6 w-6" aria-hidden="true">
-      <circle cx="32" cy="32" r="22" fill="none" stroke="#ffffff" strokeWidth="3" />
-      <path d="M32 18v15l10 6" fill="none" stroke="#d8c7ff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
 }

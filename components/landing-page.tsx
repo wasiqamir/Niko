@@ -1,16 +1,17 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { logout } from "@/app/actions/auth";
+import { clearWorkspace } from "@/components/workspace-cache";
 
 const nav = [
-  { href: "#top", label: "Home" },
-  { href: "#features", label: "Features" },
-  { href: "#pricing", label: "Pricing" },
-  { href: "#about", label: "About" },
-  { href: "#contact", label: "Contact" },
-];
+  { id: "home", label: "Home" },
+  { id: "features", label: "Features" },
+  { id: "pricing", label: "Pricing" },
+  { id: "about", label: "About" },
+  { id: "contact", label: "Contact" },
+] as const;
 
 const features = [
   { title: "Smart Scheduling", body: "Book meetings in minutes across different time zones.", href: "/meetings", tint: "bg-[#efe9ff] text-[#6d4dff]", icon: "calendar" },
@@ -38,58 +39,116 @@ const faces = ["/landing/call-1.jpg", "/landing/call-2.jpg", "/landing/call-3.jp
 export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [open, setOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const searchId = useId();
+  const [panel, setPanel] = useState<(typeof nav)[number]["id"]>("home");
+  const dark = theme === "dark";
+  const ink = dark ? "text-[#f6f3ff]" : "text-[#1a1333]";
+  const muted = dark ? "text-[#c8c2de]" : "text-[#6f6a8d]";
+  const card = dark ? "border-[#3a3260] bg-[#221c3c] text-[#f6f3ff]" : "border-white bg-white text-[#1a1333]";
+  const line = dark ? "border-[#3a3260]" : "border-[#efeaff]";
 
-  function toggleTheme() {
-    setTheme((current) => (current === "light" ? "dark" : "light"));
+  useEffect(() => {
+    setTheme(window.localStorage.getItem("niko-theme") === "dark" ? "dark" : "light");
+  }, []);
+
+  useEffect(() => {
+    const order = ["home", "features", "about", "pricing", "contact"] as const;
+    const hash = window.location.hash.slice(1);
+    if ((order as readonly string[]).includes(hash) && hash !== "home") {
+      const node = document.getElementById(hash);
+      if (node) {
+        const header = document.querySelector("header")?.getBoundingClientRect().height ?? 72;
+        const top = node.getBoundingClientRect().top + window.scrollY - header - 16;
+        window.scrollTo(0, Math.max(0, top));
+      }
+    }
+    function publish(current: (typeof order)[number]) {
+      setPanel(current);
+      if (window.location.pathname !== "/") return;
+      const next = current === "home" ? "/" : `/#${current}`;
+      if (`${window.location.pathname}${window.location.hash}` === next) return;
+      window.history.replaceState(window.history.state, "", next);
+    }
+    function onScroll() {
+      const line = 120;
+      let current: (typeof order)[number] = "home";
+      for (const id of order) {
+        const node = document.getElementById(id);
+        if (!node) continue;
+        if (node.getBoundingClientRect().top <= line) current = id;
+      }
+      const atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 48;
+      publish(atEnd ? "contact" : current);
+    }
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  function chooseTheme() {
+    const next = theme === "light" ? "dark" : "light";
+    setTheme(next);
+    window.localStorage.setItem("niko-theme", next);
+  }
+
+  function show(next: string) {
+    const menuWasOpen = open;
+    setOpen(false);
+    if (next === "home" || next === "features" || next === "pricing" || next === "about" || next === "contact") setPanel(next);
+    const run = () => {
+      if (next === "home") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+      const node = document.getElementById(next);
+      if (!node) return;
+      const header = document.querySelector("header")?.getBoundingClientRect().height ?? 72;
+      const top = node.getBoundingClientRect().top + window.scrollY - header - 16;
+      window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+    };
+    if (menuWasOpen) requestAnimationFrame(() => requestAnimationFrame(run));
+    else run();
   }
 
   return (
     <div data-theme={theme} className="niko-landing relative min-h-screen overflow-x-clip font-[family-name:var(--font-jakarta)] text-[#1c1733]">
       <div className="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
-        <div className="absolute -left-24 top-10 h-72 w-72 rounded-full bg-[#d9ccff]/70 blur-3xl" />
-        <div className="absolute right-[-4rem] top-0 h-80 w-80 rounded-full bg-[#c4b5fd]/50 blur-3xl" />
-        <div className="absolute bottom-40 left-1/3 h-64 w-64 rounded-full bg-white/80 blur-3xl" />
+        <div className={`absolute -left-24 top-10 h-72 w-72 rounded-full blur-3xl ${dark ? "bg-[#3a2a78]/40" : "bg-[#d9ccff]/70"}`} />
+        <div className={`absolute right-[-4rem] top-0 h-80 w-80 rounded-full blur-3xl ${dark ? "bg-[#2a1860]/50" : "bg-[#c4b5fd]/50"}`} />
       </div>
 
       <header className="sticky top-0 z-50">
-        <div className="mx-auto flex h-[72px] w-full max-w-none items-center px-4 sm:px-6 lg:px-8">
-          <Link href="#top" className="inline-flex items-center gap-2.5 text-[17px] font-extrabold tracking-tight" onClick={() => setOpen(false)}>
+        <div className="flex h-[72px] w-full items-center px-4 sm:px-6 lg:px-8">
+          <button type="button" className="inline-flex items-center gap-2.5 text-[17px] font-extrabold tracking-tight" onClick={() => show("home")}>
             <Mark />
             Niko
-          </Link>
-          <nav className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-1 text-[13.5px] font-semibold text-[#8a86a3] lg:flex" aria-label="Page">
+          </button>
+          <nav className={`absolute left-1/2 hidden -translate-x-1/2 items-center gap-1 text-[13.5px] font-semibold lg:flex ${muted}`} aria-label="Page">
             {nav.map((item) => (
-              <a key={item.href} href={item.href} className={`rounded-full px-3 py-1.5 transition hover:text-[#1c1733] ${item.label === "Home" ? "bg-[#efe9ff] text-[#6d4dff]" : ""}`}>
+              <button key={item.id} type="button" onClick={() => show(item.id)} className={`rounded-full px-3 py-1.5 transition ${panel === item.id ? "bg-[#efe9ff] text-[#6d4dff]" : dark ? "hover:text-white" : "hover:text-[#1c1733]"}`}>
                 {item.label}
-              </a>
+              </button>
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-1">
             {signedIn ? (
-              <form action={logout} className="hidden sm:block">
+              <form action={logout} className="hidden sm:block" onSubmit={() => { window.sessionStorage.removeItem("niko-stay"); clearWorkspace(); }}>
                 <button type="submit" className="px-2 text-[13.5px] font-semibold text-[#8a86a3] hover:text-[#1c1733]">
                   Sign out
                 </button>
               </form>
             ) : (
-              <Link href="/login" className="hidden px-2 text-[13.5px] font-semibold text-[#8a86a3] hover:text-[#1c1733] sm:inline lg:hidden">
+              <Link href="/signin" className="hidden px-2 text-[13.5px] font-semibold text-[#8a86a3] hover:text-[#1c1733] sm:inline lg:hidden">
                 Log in
               </Link>
             )}
-            {searchOpen ? (
-              <form action="/book" className="hidden sm:block" role="search">
-                <label htmlFor={searchId} className="sr-only">Search a host email</label>
-                <input id={searchId} name="email" type="email" required placeholder="Host email" className="h-10 w-40 rounded-full border border-[#ece7ff] bg-white px-3 text-sm outline-none focus:border-[#6d4dff]" />
-              </form>
-            ) : null}
-            <IconButton label={searchOpen ? "Hide search" : "Search a host"} onClick={() => setSearchOpen((value) => !value)}>
-              <SearchIcon />
-            </IconButton>
-            <IconButton label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"} onClick={toggleTheme}>
-              {theme === "light" ? <MoonIcon /> : <SunIcon />}
-            </IconButton>
+            <button
+              type="button"
+              aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
+              onClick={chooseTheme}
+              className={`mr-2 grid h-11 w-11 place-items-center rounded-full shadow-sm ${dark ? "bg-[#221c3c] text-[#ffd56a]" : "bg-white text-[#6d4dff]"}`}
+            >
+              {dark ? <SunIcon /> : <MoonIcon />}
+            </button>
             {signedIn ? (
               <Link href="/dashboard" className="inline-flex h-10 items-center rounded-full bg-[#6d4dff] px-4 text-[13px] font-bold text-white shadow-[0_8px_18px_rgb(109_77_255_/_0.35)] transition hover:-translate-y-0.5">
                 Dashboard
@@ -105,81 +164,81 @@ export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
           </div>
         </div>
         {open ? (
-          <nav className="border-t border-[#efeaff] bg-white px-4 py-3 lg:hidden" aria-label="Mobile">
+          <nav className={`border-t px-4 py-3 lg:hidden ${dark ? "border-[#3a3260] bg-[#161226]" : "border-[#efeaff] bg-white"}`} aria-label="Mobile">
             {nav.map((item) => (
-              <a key={item.href} href={item.href} onClick={() => setOpen(false)} className="block rounded-xl px-3 py-3 text-sm font-semibold">{item.label}</a>
+              <button key={item.id} type="button" onClick={() => show(item.id)} className={`block w-full rounded-xl px-3 py-3 text-left text-sm font-semibold ${panel === item.id ? "text-[#6d4dff]" : ""}`}>{item.label}</button>
             ))}
             {signedIn ? (
               <>
                 <Link href="/dashboard" onClick={() => setOpen(false)} className="block rounded-xl px-3 py-3 text-sm font-semibold">Dashboard</Link>
-                <form action={logout}>
+                <form action={logout} onSubmit={() => { window.sessionStorage.removeItem("niko-stay"); clearWorkspace(); }}>
                   <button type="submit" className="block w-full rounded-xl px-3 py-3 text-left text-sm font-semibold">Sign out</button>
                 </form>
               </>
             ) : (
-              <Link href="/login" onClick={() => setOpen(false)} className="block rounded-xl px-3 py-3 text-sm font-semibold">Log in</Link>
+              <Link href="/signin" onClick={() => setOpen(false)} className="block rounded-xl px-3 py-3 text-sm font-semibold">Log in</Link>
             )}
           </nav>
         ) : null}
       </header>
 
       <main id="top">
-        <section className="mx-auto grid w-full max-w-none items-center gap-10 px-4 py-8 sm:px-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-12 lg:px-10 lg:py-14">
-          <div className="max-w-xl">
-            <p className="inline-flex items-center gap-1.5 rounded-full border border-white bg-white px-3 py-1.5 text-[12px] font-semibold text-[#6d4dff] shadow-[0_8px_20px_rgb(109_77_255_/_0.08)]">
+        <section id="home" className="grid w-full items-center gap-8 px-4 py-8 sm:px-6 lg:grid-cols-2 lg:gap-10 lg:px-8 lg:py-12">
+          <div className="min-w-0">
+            <p className="inline-flex items-center gap-1.5 rounded-full border border-white bg-white px-3.5 py-2 text-[12px] font-semibold text-[#6d4dff] shadow-[0_8px_20px_rgb(109_77_255_/_0.08)]">
               <Spark />
               Meetings that stay calm
             </p>
-            <h1 className="mt-5 text-[2.7rem] font-extrabold leading-[0.95] tracking-[-0.045em] text-[#1a1333] sm:text-[3.6rem] lg:text-[4.4rem]">
+            <h1 className={`mt-5 text-[clamp(2.4rem,6.2vw,4.2rem)] font-extrabold leading-[1.08] tracking-[-0.035em] ${ink}`}>
               Plan. Meet.
-              <span className="mt-1 block text-[#6d4dff]">Achieve.</span>
+              <span className="mt-2 block text-[#6d4dff]">Achieve.</span>
             </h1>
-            <p className="mt-4 max-w-[34rem] text-[16px] leading-7 text-[#7b7696]">
-              Host a 40-minute room with video, chat, and files. Guests join from a link. You keep the dashboard.
+            <p className={`mt-6 max-w-[32rem] text-[17px] leading-8 ${muted}`}>
+              Host a 15-minute room with video, chat, and files. Guests join from a link. You keep the dashboard.
             </p>
-            <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
-              <Link href={signedIn ? "/dashboard" : "/signup"} className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-[#6d4dff] px-6 text-[14px] font-bold text-white shadow-[0_12px_28px_rgb(109_77_255_/_0.32)] transition hover:-translate-y-0.5">
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
+              <Link href={signedIn ? "/dashboard" : "/signup"} className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#6d4dff] px-6 text-[14px] font-bold text-white shadow-[0_12px_28px_rgb(109_77_255_/_0.32)] transition hover:-translate-y-0.5 sm:w-auto">
                 {signedIn ? "Open dashboard" : "Start for Free"}
                 <Arrow />
               </Link>
-              <a href="#features" className="inline-flex h-12 items-center justify-center gap-2 rounded-full border border-[#ece8f6] bg-white px-5 text-[14px] font-bold text-[#1a1333] shadow-sm transition hover:-translate-y-0.5">
+              <button type="button" onClick={() => show("how")} className={`inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border px-5 text-[14px] font-bold shadow-sm transition hover:-translate-y-0.5 sm:w-auto ${dark ? "border-[#3a3260] bg-[#221c3c] text-[#f6f3ff]" : "border-[#ece8f6] bg-white text-[#1a1333]"}`}>
                 See how it works
-              </a>
+              </button>
             </div>
-            <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
+            <div className="mt-10 flex flex-wrap items-center gap-x-7 gap-y-4">
               <div className="flex items-center gap-3">
                 <div className="flex -space-x-2">
                   {faces.map((src, index) => (
                     <img key={`${src}-${index}`} src={src} alt="" className="h-9 w-9 rounded-full border-2 border-white object-cover" />
                   ))}
                 </div>
-                <p className="text-[13.5px] leading-5 text-[#7b7696]">
+                <p className={`text-[13.5px] leading-5 ${muted}`}>
                   Trusted by
-                  <span className="block font-extrabold text-[#1a1333]">50K+ teams</span>
+                  <span className={`block font-extrabold ${ink}`}>50K+ teams</span>
                 </p>
               </div>
               <div className="hidden h-8 w-px bg-[#efeaff] sm:block" />
-              <ul className="flex gap-4 text-[12.5px] font-bold text-[#3a3458]">
-                <li>40-min rooms</li>
+              <ul className={`flex gap-4 text-[12.5px] font-bold ${ink}`}>
+                <li>15-min rooms</li>
                 <li>HD video</li>
                 <li>Live chat</li>
               </ul>
             </div>
           </div>
 
-          <div id="preview" className="relative scroll-mt-24">
+          <div id="preview" className="relative min-w-0">
             <div className="rounded-[28px] bg-gradient-to-br from-[#6d4dff] via-[#8d74ff] to-[#d8c7ff] p-px shadow-[0_30px_70px_rgb(109_77_255_/_0.18)]">
-              <div className="rounded-[27px] bg-white p-3 sm:p-4">
-                <div className="grid gap-3 md:grid-cols-[minmax(0,1.15fr)_minmax(220px,0.85fr)]">
+              <div className="rounded-[27px] bg-white p-4 sm:p-5">
+                <div className="grid gap-4 md:grid-cols-[minmax(0,1.15fr)_minmax(220px,0.85fr)]">
                   <article className="overflow-hidden rounded-[22px] bg-[#1c1733] text-white">
                     <div className="flex items-center justify-between gap-3 px-4 py-3">
                       <p className="inline-flex items-center gap-2 text-[12px] font-bold">
                         <span className="h-2 w-2 rounded-full bg-[#3dcb8a]" />
                         Live · Design Review
                       </p>
-                      <p className="text-[11px] font-semibold text-white/60">40 minutes</p>
+                      <p className="text-[11px] font-semibold text-white/60">15 minutes</p>
                     </div>
-                    <div className="grid grid-cols-2 gap-2 px-3">
+                    <div className="grid grid-cols-2 gap-2.5 px-3">
                       {faces.map((src, index) => (
                         <div key={`call-${index}`} className="relative overflow-hidden rounded-2xl">
                           <img src={src} alt="" className="aspect-[4/3] w-full object-cover object-[center_18%]" />
@@ -194,19 +253,19 @@ export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
                       <CallButton label="Leave" danger><PhoneIcon /></CallButton>
                     </div>
                   </article>
-                  <article className="flex flex-col rounded-[22px] bg-[#f4f0ff] p-4">
+                  <article className={`flex flex-col rounded-[22px] p-4 ${dark ? "bg-[#2a2448]" : "bg-[#f4f0ff]"}`}>
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-[14px] font-extrabold text-[#1a1333]">Today</p>
+                      <p className={`text-[14px] font-extrabold ${ink}`}>Today</p>
                       <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-[#6d4dff]">3 meetings</span>
                     </div>
-                    <ul className="mt-3 space-y-2">
+                    <ul className="mt-4 space-y-3">
                       {[
                         ["Design Review", "10:00 AM", "bg-[#6d4dff]"],
                         ["Team Sync", "02:00 PM", "bg-[#3b82f6]"],
                         ["Project Update", "04:30 PM", "bg-[#22c55e]"],
                       ].map(([title, time, dot]) => (
-                        <li key={title} className="rounded-2xl bg-white px-3 py-2.5">
-                          <span className="flex items-center gap-2 text-[13px] font-bold text-[#1a1333]">
+                        <li key={title} className={`rounded-2xl px-3 py-2.5 ${dark ? "bg-[#161226]" : "bg-white"}`}>
+                          <span className={`flex items-center gap-2 text-[13px] font-bold ${ink}`}>
                             <i className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} />
                             {title}
                           </span>
@@ -214,7 +273,7 @@ export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
                         </li>
                       ))}
                     </ul>
-                    <p className="mt-auto pt-4 text-[12px] font-semibold text-[#7b7696]">Guests join with one link.</p>
+                    <p className={`mt-auto pt-4 text-[12px] font-semibold ${muted}`}>Guests join with one link.</p>
                   </article>
                 </div>
               </div>
@@ -222,9 +281,9 @@ export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
           </div>
         </section>
 
-        <section aria-label="Trusted by leading teams" className="mx-auto w-full max-w-none px-4 pt-8 pb-4 sm:px-6 lg:px-8">
-          <p className="text-center text-[11px] font-semibold tracking-[0.16em] text-[#a7a2bb] uppercase">Trusted by leading teams</p>
-          <ul className="mt-5 flex flex-wrap items-center justify-center gap-x-8 gap-y-4 text-[#9b97ad]">
+        <section aria-label="Trusted by leading teams" className={`w-full border-y px-4 py-8 sm:px-6 lg:px-8 ${line}`}>
+          <p className="text-center text-[11px] font-semibold tracking-[0.18em] text-[#a7a2bb] uppercase">Trusted by leading teams</p>
+          <ul className="mt-7 flex flex-wrap items-center justify-center gap-x-10 gap-y-5 text-[#9b97ad]">
             {["Google", "Microsoft", "Notion", "Adobe", "GitHub", "Figma"].map((name) => (
               <li key={name}>
                 <Brand name={name} />
@@ -233,51 +292,49 @@ export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
           </ul>
         </section>
 
-        <section id="features" className="relative mx-auto w-full max-w-none scroll-mt-24 px-4 py-12 sm:px-6 lg:px-8">
-          <Plane className="absolute left-2 top-16 hidden text-[#b9a6ff] lg:block" />
-          <CalendarBadge className="absolute right-6 top-10 hidden lg:grid" />
-          <div className="mx-auto max-w-[680px] text-center">
-            <p className="text-[12px] font-bold tracking-[0.16em] text-[#6d4dff] uppercase">Powerful features</p>
-            <h2 className="mt-3 text-[2.35rem] font-extrabold leading-[1.08] tracking-[-0.04em] sm:text-[3rem]">
-              Everything You Need for
-              <span className="block">Modern Collaboration</span>
+        <section className="relative w-full px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
+          <div id="features">
+          <div className="mx-auto max-w-3xl text-center">
+            <p className="text-[12px] font-bold tracking-[0.18em] text-[#6d4dff] uppercase">Powerful features</p>
+            <h2 className={`mt-3 text-[clamp(1.8rem,4vw,3rem)] font-extrabold leading-[1.15] tracking-[-0.03em] ${ink}`}>
+              Everything you need for modern collaboration
             </h2>
-            <p className="mt-3 text-[15px] text-[#6f6a8d]">From smart scheduling to seamless video calls, Niko makes teamwork effortless.</p>
+            <p className={`mt-4 text-[16px] leading-7 ${muted}`}>From smart scheduling to seamless video calls, Niko makes teamwork effortless.</p>
           </div>
-          <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-8 grid gap-4 sm:grid-cols-2 sm:gap-5 xl:grid-cols-3">
             {features.map((feature) => (
-              <article key={feature.title} className="rounded-[22px] border border-white bg-white p-6 shadow-[0_16px_40px_rgb(109_77_255_/_0.06)] transition duration-300 hover:-translate-y-1.5 hover:shadow-[0_22px_50px_rgb(109_77_255_/_0.12)]">
-                <span className={`grid h-11 w-11 place-items-center rounded-2xl ${feature.tint}`}>
+              <article key={feature.title} className={`rounded-[24px] border p-7 shadow-[0_16px_40px_rgb(109_77_255_/_0.06)] transition duration-300 hover:-translate-y-1 ${card}`}>
+                <span className={`grid h-12 w-12 place-items-center rounded-2xl ${feature.tint}`}>
                   <FeatureIcon name={feature.icon} />
                 </span>
-                <h3 className="mt-4 text-[16px] font-extrabold">{feature.title}</h3>
-                <p className="mt-1.5 min-h-12 text-[13.5px] leading-6 text-[#6f6a8d]">{feature.body}</p>
-                <Link href={feature.href} className="mt-3 inline-flex items-center gap-1 text-[13.5px] font-bold text-[#6d4dff]">
+                <h3 className="mt-5 text-[17px] font-extrabold">{feature.title}</h3>
+                <p className={`mt-2 text-[15px] leading-7 ${muted}`}>{feature.body}</p>
+                <Link href={feature.href} className="mt-5 inline-flex items-center gap-1 text-[14px] font-bold text-[#6d4dff]">
                   Learn more <span aria-hidden="true">→</span>
                 </Link>
               </article>
             ))}
           </div>
+          </div>
         </section>
 
-        <section id="how" className="mx-auto grid w-full max-w-none scroll-mt-24 items-center gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[0.9fr_1.1fr] lg:px-8">
-          <img src="/landing/laptop.jpg" alt="Laptop ready for a Niko video call" className="mx-auto w-full max-w-[520px] lg:max-w-none" />
-          <div>
-            <p className="text-[12px] font-bold tracking-[0.16em] text-[#6d4dff] uppercase">Simple process</p>
-            <h2 className="mt-2 text-[2.2rem] font-extrabold leading-tight tracking-[-0.04em] sm:text-[2.7rem]">Get Started in 3 Easy Steps</h2>
-            <p className="mt-2 text-[15px] text-[#6f6a8d]">Set up, invite, and meet — it’s that simple.</p>
-            <ol className="mt-8 flex flex-col gap-6 sm:flex-row sm:items-start">
-              {steps.map((step, index) => (
-                <li key={step.n} className="flex flex-1 items-start gap-3 sm:block">
-                  <div className="flex items-center sm:block">
-                    <Link href={step.href} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#6d4dff] text-sm font-extrabold text-white shadow-lg shadow-violet-500/30">
+        <section className="grid w-full items-center gap-8 px-4 py-10 sm:px-6 lg:grid-cols-2 lg:gap-12 lg:px-8 lg:py-14">
+          <img src="/landing/laptop.jpg" alt="Laptop ready for a Niko video call" className="mx-auto w-full max-w-xl rounded-[28px] object-cover lg:max-w-none" />
+          <div id="how" className="min-w-0">
+            <p className="text-[12px] font-bold tracking-[0.18em] text-[#6d4dff] uppercase">Simple process</p>
+            <h2 className={`mt-3 text-[clamp(1.8rem,4vw,2.6rem)] font-extrabold leading-[1.15] tracking-[-0.03em] ${ink}`}>Get started in three easy steps</h2>
+            <p className={`mt-4 text-[16px] leading-7 ${muted}`}>Set up, invite, and meet. Each step takes a moment.</p>
+            <ol className="mt-10 space-y-6">
+              {steps.map((step) => (
+                <li key={step.n}>
+                  <Link href={step.href} className="flex items-start gap-4">
+                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#6d4dff] text-sm font-extrabold text-white">
                       {step.n}
-                    </Link>
-                    {index < steps.length - 1 ? <span className="mx-3 hidden text-[#c4bddc] sm:inline" aria-hidden="true">→</span> : null}
-                  </div>
-                  <Link href={step.href} className="block sm:mt-3">
-                    <span className="block text-[15px] font-extrabold">{step.title}</span>
-                    <span className="mt-1 block text-[13px] leading-5 text-[#6f6a8d]">{step.body}</span>
+                    </span>
+                    <span className="pt-1">
+                      <span className="block text-[16px] font-extrabold">{step.title}</span>
+                      <span className={`mt-1 block text-[15px] leading-6 ${muted}`}>{step.body}</span>
+                    </span>
                   </Link>
                 </li>
               ))}
@@ -285,56 +342,75 @@ export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
           </div>
         </section>
 
-        <section id="about" className="relative mx-auto w-full max-w-none scroll-mt-24 px-4 py-14 sm:px-6 lg:px-8">
-          <span className="pointer-events-none absolute left-2 top-8 hidden font-serif text-8xl leading-none text-[#ddd4ff] lg:block" aria-hidden="true">“</span>
-          <span className="pointer-events-none absolute right-2 bottom-6 hidden rotate-180 font-serif text-8xl leading-none text-[#ddd4ff] lg:block" aria-hidden="true">“</span>
-          <div className="mx-auto max-w-[680px] text-center">
-            <p className="text-[12px] font-bold tracking-[0.16em] text-[#6d4dff] uppercase">What our users say</p>
-            <h2 className="mt-3 text-[2.2rem] font-extrabold tracking-[-0.04em] sm:text-[2.8rem]">Loved by Professionals Worldwide</h2>
-            <p className="mt-3 text-[15px] text-[#6f6a8d]">Join thousands of happy users who trust Niko for their meetings.</p>
+        <section className="w-full px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
+          <div id="about" className="grid gap-4 lg:grid-cols-3">
+            <article className={`rounded-[24px] border p-6 sm:p-8 lg:col-span-3 ${card}`}>
+              <p className="text-[12px] font-bold tracking-[0.18em] text-[#6d4dff] uppercase">About Niko</p>
+              <h2 className="mt-3 text-[clamp(1.8rem,4vw,2.8rem)] font-extrabold leading-[1.15] tracking-[-0.03em]">Short meetings, clearly run</h2>
+              <p className={`mt-4 max-w-3xl text-[16px] leading-8 ${muted}`}>
+                Niko is a meeting app for 15-minute rooms. A host opens the room, guests join from a link, and everyone can use video, chat, and files. Times stay on Pakistan Standard Time, and a room holds up to 8 people including the host.
+              </p>
+            </article>
+            {[
+              ["For hosts", "Create a room, set the start time, and choose whether you join with the camera and microphone on."],
+              ["For guests", "Open the link, enter a name, and join. A Niko account is optional."],
+              ["For the account", "The dashboard keeps upcoming meetings, the time you actually spent, and your settings in one place."],
+            ].map(([title, body]) => (
+              <article key={title} className={`rounded-[24px] border p-7 ${card}`}>
+                <h3 className="text-[17px] font-extrabold">{title}</h3>
+                <p className={`mt-3 text-[15px] leading-7 ${muted}`}>{body}</p>
+              </article>
+            ))}
           </div>
-          <div className="mt-10 grid gap-5 lg:grid-cols-3">
+          <div className="mx-auto mt-14 max-w-3xl text-center">
+            <p className="text-[12px] font-bold tracking-[0.18em] text-[#6d4dff] uppercase">What our users say</p>
+            <h2 className={`mt-3 text-[clamp(1.8rem,4vw,2.6rem)] font-extrabold leading-[1.15] tracking-[-0.03em] ${ink}`}>Loved by professionals worldwide</h2>
+            <p className={`mt-4 text-[16px] leading-7 ${muted}`}>Join thousands of happy users who trust Niko for their meetings.</p>
+          </div>
+          <div className="mt-8 grid gap-4 sm:grid-cols-2 sm:gap-5 xl:grid-cols-3">
             {quotes.map((item) => (
-              <figure key={item.name} className="rounded-[22px] border border-white bg-white p-6 shadow-[0_16px_40px_rgb(109_77_255_/_0.06)] transition duration-300 hover:-translate-y-1.5">
-                <div className="font-serif text-5xl leading-none text-[#ddd4ff]">“</div>
-                <blockquote className="mt-1 text-[14.5px] leading-7 text-[#2c2748]">{item.quote}</blockquote>
+              <figure key={item.name} className={`rounded-[24px] border p-7 shadow-[0_16px_40px_rgb(109_77_255_/_0.06)] ${card}`}>
+                <div className={`font-serif text-4xl leading-none ${dark ? "text-[#6d5cff]" : "text-[#ddd4ff]"}`}>“</div>
+                <blockquote className="mt-3 text-[15.5px] leading-7">{item.quote}</blockquote>
                 <figcaption className="mt-5 flex items-center gap-3">
                   <img src={item.photo} alt="" className="h-11 w-11 rounded-full object-cover" />
                   <span className="min-w-0">
                     <span className="block text-sm font-extrabold">{item.name}</span>
-                    <span className="block text-xs text-[#8a84a6]">{item.role}</span>
+                    <span className={`block text-xs ${muted}`}>{item.role}</span>
                   </span>
-                  <span className="ml-auto text-[12px] tracking-widest text-[#f5b942]" aria-label="5 stars">★★★★★</span>
+                  <span className="ml-auto shrink-0 text-[12px] tracking-widest text-[#f5b942]" aria-label="5 stars">★★★★★</span>
                 </figcaption>
               </figure>
             ))}
           </div>
         </section>
 
-        <section id="pricing" className="mx-auto w-full max-w-none scroll-mt-24 px-4 py-6 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-[560px] text-center">
-            <p className="text-[12px] font-bold tracking-[0.16em] text-[#6d4dff] uppercase">Pricing</p>
-            <h2 className="mt-3 text-[2.2rem] font-extrabold tracking-[-0.04em] sm:text-[2.8rem]">Simple, Transparent Pricing</h2>
-            <p className="mt-3 text-[15px] text-[#6f6a8d]">Start for free, upgrade — it’s that simple.</p>
+        <section className="w-full px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
+          <div id="pricing">
+          <div className="mx-auto max-w-2xl text-center">
+            <p className="text-[12px] font-bold tracking-[0.18em] text-[#6d4dff] uppercase">Pricing</p>
+            <h2 className={`mt-3 text-[clamp(1.8rem,4vw,2.8rem)] font-extrabold leading-[1.15] tracking-[-0.03em] ${ink}`}>Simple, transparent pricing</h2>
+            <p className={`mt-4 text-[16px] leading-7 ${muted}`}>Start for free. Pro and Business stay on this page until they open.</p>
           </div>
-          <div className="mt-10 grid items-stretch gap-5 lg:grid-cols-3 lg:items-center">
-            <PriceCard name="Free" audience="Perfect for individuals" price="$0" items={["Unlimited meetings", "HD video calls", "Basic features"]} cta="Get Started" href="/signup" />
-            <PriceCard name="Pro" audience="For growing teams" price="$9" items={["Team collaboration", "Advanced features", "Priority support"]} cta="Start Pro Trial" href="/signup" popular />
-            <PriceCard name="Business" audience="For organizations" price="$19" items={["Everything in Pro", "Dedicated support", "Custom solutions"]} cta="Contact Sales" href="#contact" />
+          <div className="mt-8 grid items-stretch gap-4 sm:grid-cols-2 sm:gap-5 xl:grid-cols-3 xl:items-center">
+            <PriceCard dark={dark} name="Free" audience="Perfect for individuals" price="$0" items={["15-minute rooms", "HD video calls", "Up to 8 people"]} cta="Get Started" href="/signup" />
+            <PriceCard dark={dark} name="Pro" audience="For growing teams" price="$9" items={["Recordings", "More room for hosted meetings", "Priority support"]} cta="Start Pro Trial" href="/signup" popular />
+            <PriceCard dark={dark} name="Business" audience="For organizations" price="$19" items={["Everything in Pro", "Dedicated support", "Custom solutions"]} cta="Contact Sales" onPick={() => show("contact")} />
+          </div>
           </div>
         </section>
 
-        <section className="mx-auto w-full max-w-none px-4 py-12 sm:px-6 lg:px-8">
-          <div className="relative overflow-hidden rounded-[28px] bg-gradient-to-r from-[#24124f] via-[#4a22c4] to-[#7a4dff] px-6 py-10 text-white shadow-[0_24px_50px_rgb(60_30_160_/_0.28)] sm:px-10 sm:py-12">
+        <section className="w-full px-4 py-6 sm:px-6 lg:px-8">
+          <div className="relative overflow-hidden rounded-[32px] bg-gradient-to-r from-[#24124f] via-[#4a22c4] to-[#7a4dff] px-7 py-12 text-white shadow-[0_24px_50px_rgb(60_30_160_/_0.28)] sm:px-12 sm:py-14">
             <div className="absolute -right-10 top-0 h-40 w-40 rounded-full bg-white/10 blur-2xl" />
             <div className="relative flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-center">
               <div>
-                <h2 className="max-w-xl text-[1.85rem] font-extrabold leading-tight tracking-[-0.03em] sm:text-[2.15rem]">
+                <h2 className="max-w-xl text-[1.75rem] font-extrabold leading-[1.2] tracking-[-0.03em] sm:text-[2.2rem]">
                   Ready to transform the way you meet and collaborate?
                 </h2>
-                <p className="mt-2 text-[15px] text-white/75">Join Niko today and experience the future of work.</p>
+                <p className="mt-3 text-[16px] leading-7 text-white/75">Join Niko today and experience the future of work.</p>
               </div>
-              <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center gap-4">
                 <Link href="/signup" className="inline-flex h-12 items-center rounded-full bg-[#ffffff] px-6 text-sm font-extrabold text-[#4c2ad6] transition hover:-translate-y-0.5">
                   Get Started Free
                 </Link>
@@ -345,22 +421,46 @@ export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
             </div>
           </div>
         </section>
+
+        <section className="w-full px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
+          <div id="contact">
+          <div className="mx-auto max-w-2xl text-center">
+            <p className="text-[12px] font-bold tracking-[0.18em] text-[#6d4dff] uppercase">Contact</p>
+            <h2 className={`mt-3 text-[clamp(1.8rem,4vw,2.6rem)] font-extrabold leading-[1.15] tracking-[-0.03em] ${ink}`}>Talk to Niko</h2>
+            <p className={`mt-4 text-[16px] leading-8 ${muted}`}>For account help, a meeting that will not open, or a question about Pro, write to Niko. Include the meeting name and the time you saw the problem.</p>
+          </div>
+          <div className="mt-8 grid gap-4 md:grid-cols-3">
+            <article className={`rounded-[24px] border p-7 text-center ${card}`}>
+              <h3 className="text-[16px] font-extrabold">Email</h3>
+              <a href="mailto:nikocalendarapp@gmail.com" className="mt-3 block text-[15px] font-bold break-all text-[#6d4dff]">nikocalendarapp@gmail.com</a>
+            </article>
+            <article className={`rounded-[24px] border p-7 text-center ${card}`}>
+              <h3 className="text-[16px] font-extrabold">Meetings</h3>
+              <p className={`mt-3 text-[15px] leading-7 ${muted}`}>Rooms are 15 minutes and use Pakistan Standard Time.</p>
+            </article>
+            <article className={`rounded-[24px] border p-7 text-center ${card}`}>
+              <h3 className="text-[16px] font-extrabold">Help</h3>
+              <p className={`mt-3 text-[15px] leading-7 ${muted}`}>Signed-in hosts can also open Help from the dashboard.</p>
+            </article>
+          </div>
+          </div>
+        </section>
       </main>
 
-      <footer id="contact" className="scroll-mt-24 border-t border-[#efeaff] bg-white/80">
-        <div className="mx-auto grid w-full max-w-none gap-8 px-4 py-10 sm:px-6 md:grid-cols-2 lg:grid-cols-[1.2fr_1fr_1fr_1fr] lg:px-8">
+      <footer className={`border-t ${dark ? "border-[#3a3260] bg-[#161226]" : "border-[#efeaff] bg-white/80"}`}>
+        <div className="grid w-full gap-8 px-4 py-10 sm:px-6 md:grid-cols-2 lg:grid-cols-[1.2fr_1fr_1fr_1fr] lg:px-8">
           <div>
-            <Link href="#top" className="inline-flex items-center gap-2.5 text-[18px] font-extrabold">
+            <button type="button" onClick={() => show("home")} className="inline-flex items-center gap-2.5 text-[18px] font-extrabold">
               <Mark />
               Niko
-            </Link>
-            <p className="mt-3 text-sm text-[#8a84a6]">Plan. Meet. Achieve.</p>
+            </button>
+            <p className={`mt-3 text-sm ${muted}`}>Plan. Meet. Achieve.</p>
           </div>
-          <FooterColumn title="Product" links={[["Features", "#features"], ["Pricing", "#pricing"], ["Changelog", "#features"]]} />
-          <FooterColumn title="Company" links={[["About", "#about"], ["Log in", "/login"], ["Contact", "#contact"]]} />
-          <FooterColumn title="Resources" links={[["Blog", "#features"], ["Help Center", "#how"], ["Privacy Policy", "#privacy"]]} />
+          <FooterColumn title="Product" links={[["Features", "features"], ["Pricing", "pricing"], ["Home", "home"]]} onShow={show} />
+          <FooterColumn title="Company" links={[["About", "about"], ["Contact", "contact"], ["Log in", "/signin"]]} onShow={show} />
+          <FooterColumn title="Resources" links={[["Help", "contact"], ["About Niko", "about"], ["Get started", "/signup"]]} onShow={show} />
         </div>
-        <div className="mx-auto flex w-full max-w-none flex-col gap-4 border-t border-[#efeaff] px-4 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+        <div className={`flex w-full flex-col gap-4 border-t px-4 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8 ${line}`}>
           <p id="privacy" className="text-xs text-[#8a84a6]">© 2026 Niko. All rights reserved.</p>
           <div className="flex gap-2 text-[#6f6a8d]">
             <SocialLink href="https://x.com" label="X"><XIcon /></SocialLink>
@@ -374,15 +474,16 @@ export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
   );
 }
 
-function PriceCard({ name, audience, price, items, cta, href, popular = false }: { name: string; audience: string; price: string; items: string[]; cta: string; href: string; popular?: boolean }) {
+function PriceCard({ name, audience, price, items, cta, href, onPick, popular = false, dark = false }: { name: string; audience: string; price: string; items: string[]; cta: string; href?: string; onPick?: () => void; popular?: boolean; dark?: boolean }) {
+  const actionClass = `mt-7 inline-flex h-11 items-center justify-center rounded-full text-sm font-bold transition hover:-translate-y-0.5 ${popular ? "bg-[#6d4dff] text-white" : dark ? "border border-[#5b4d93] text-[#f6f3ff]" : "border border-[#e4def8] hover:border-[#6d4dff]"}`;
   return (
-    <article className={`relative flex flex-col rounded-[26px] bg-white p-7 shadow-[0_16px_40px_rgb(109_77_255_/_0.07)] ${popular ? "border-2 border-[#6d4dff] lg:-mt-3 lg:mb-3 lg:py-9" : "border border-[#efeaff]"}`}>
+    <article className={`relative flex h-full flex-col rounded-[24px] p-6 shadow-[0_16px_40px_rgb(109_77_255_/_0.07)] sm:p-7 ${popular ? "border-2 border-[#6d4dff] xl:-mt-3 xl:mb-3" : dark ? "border border-[#3a3260]" : "border border-[#efeaff]"} ${dark ? "bg-[#221c3c] text-[#f6f3ff]" : "bg-white text-[#1a1333]"}`}>
       {popular ? <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-[#6d4dff] px-3 py-1 text-[11px] font-extrabold text-white">Most Popular</span> : null}
       <h3 className="text-[18px] font-extrabold">{name}</h3>
-      <p className="mt-1 text-sm text-[#8a84a6]">{audience}</p>
+      <p className={`mt-1 text-sm ${dark ? "text-[#c8c2de]" : "text-[#8a84a6]"}`}>{audience}</p>
       <p className="mt-4 text-[2.7rem] font-extrabold leading-none tracking-tight">
         {price}
-        <span className="text-base font-semibold text-[#8a84a6]">/month</span>
+        <span className={`text-base font-semibold ${dark ? "text-[#c8c2de]" : "text-[#8a84a6]"}`}>/month</span>
       </p>
       <ul className="mt-5 flex-1 space-y-2.5 text-sm font-medium">
         {items.map((item) => (
@@ -392,21 +493,27 @@ function PriceCard({ name, audience, price, items, cta, href, popular = false }:
           </li>
         ))}
       </ul>
-      <Link href={href} className={`mt-7 inline-flex h-11 items-center justify-center rounded-full text-sm font-bold transition hover:-translate-y-0.5 ${popular ? "bg-[#6d4dff] text-white shadow-[0_10px_22px_rgb(109_77_255_/_0.3)]" : "border border-[#e4def8] hover:border-[#6d4dff]"}`}>
-        {cta}
-      </Link>
+      {onPick ? (
+        <button type="button" onClick={onPick} className={actionClass}>{cta}</button>
+      ) : (
+        <Link href={href ?? "/signup"} className={actionClass}>{cta}</Link>
+      )}
     </article>
   );
 }
 
-function FooterColumn({ title, links }: { title: string; links: [string, string][] }) {
+function FooterColumn({ title, links, onShow }: { title: string; links: [string, string][]; onShow: (id: string) => void }) {
   return (
     <div>
       <h2 className="text-sm font-extrabold">{title}</h2>
       <ul className="mt-3 space-y-2.5 text-sm text-[#8a84a6]">
         {links.map(([label, href]) => (
           <li key={label}>
-            <Link href={href} className="transition hover:text-[#6d4dff]">{label}</Link>
+            {href.startsWith("/") ? (
+              <Link href={href} className="transition hover:text-[#6d4dff]">{label}</Link>
+            ) : (
+              <button type="button" onClick={() => onShow(href)} className="transition hover:text-[#6d4dff]">{label}</button>
+            )}
           </li>
         ))}
       </ul>
@@ -481,14 +588,6 @@ function BrandMark({ name }: { name: string }) {
   );
 }
 
-function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
-  return (
-    <button type="button" aria-label={label} onClick={onClick} className="grid h-10 w-10 place-items-center rounded-full text-[#1c1733] transition hover:bg-white">
-      {children}
-    </button>
-  );
-}
-
 function CallButton({ children, label, danger = false }: { children: ReactNode; label: string; danger?: boolean }) {
   return (
     <span aria-label={label} className={`grid h-7 w-7 place-items-center rounded-full ${danger ? "bg-[#ff4b5c]" : "bg-white/12"}`}>
@@ -545,14 +644,22 @@ function FeatureIcon({ name }: { name: string }) {
   return <svg {...common}><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" /></svg>;
 }
 
-function SearchIcon() {
-  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>;
-}
 function MoonIcon() {
-  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4 6.5 6.5 0 0 0 20 14.5z" /></svg>;
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M15.5 2.8a8.2 8.2 0 1 0 5.7 12.6A7.4 7.4 0 0 1 15.5 2.8z" fill="#6d4dff" />
+    </svg>
+  );
 }
 function SunIcon() {
-  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2" /></svg>;
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="4" fill="#ffd56a" />
+      <g stroke="#ffd56a" strokeWidth="1.8" strokeLinecap="round">
+        <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6" />
+      </g>
+    </svg>
+  );
 }
 function Spark() {
   return <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l1.6 6.2L20 10l-6.4 1.8L12 18l-1.6-6.2L4 10l6.4-1.8z" /></svg>;

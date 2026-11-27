@@ -53,7 +53,7 @@ export function SignupForm() {
       <SubmitButton pendingLabel="Creating account…">Create free account</SubmitButton>
       <p className="text-center text-sm text-muted">
         Already have an account?{" "}
-        <Link href="/login" className="font-medium text-foreground underline underline-offset-4">
+        <Link href="/signin" className="font-medium text-foreground underline underline-offset-4">
           Log in
         </Link>
       </p>

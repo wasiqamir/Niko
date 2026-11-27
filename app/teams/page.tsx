@@ -18,6 +18,6 @@ export default function TeamsPage() {
 async function TeamsGate() {
   await connection();
   const user = await getOptionalUser();
-  redirect(user ? "/dashboard" : "/login");
+  redirect(user ? "/dashboard" : "/signin");
   return null;
 }
